@@ -22,6 +22,7 @@ var _toast_timer: float = 0.0
 
 
 func _ready() -> void:
+	SafeAreaHelper.apply_to_town_hud($HUD/TopBar, $HUD/ToastLabel, $HUD/BottomBar)
 	_setup_astar()
 	_setup_hud_buttons()
 	_connect_signals()

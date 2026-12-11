@@ -18,6 +18,7 @@ var _finished_rescue: bool = false
 
 
 func _ready() -> void:
+	SafeAreaHelper.apply_to_control($RootVBox, $RootVBox.offset_left, $RootVBox.offset_top, $RootVBox.offset_right, $RootVBox.offset_bottom)
 	_back_btn.pressed.connect(_on_back_pressed)
 	_stage.progress_updated.connect(_on_progress_updated)
 	_stage.stage_completed.connect(_on_stage_completed)
