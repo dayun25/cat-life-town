@@ -72,6 +72,7 @@ var _squeeze_t: float = 0.0
 
 
 func _ready() -> void:
+	SafeAreaHelper.apply_to_control($RootVBox, $RootVBox.offset_left, $RootVBox.offset_top, $RootVBox.offset_right, $RootVBox.offset_bottom)
 	_stage.meat_chopped.connect(_on_meat_chopped)
 	_back_btn.pressed.connect(_on_back_pressed)
 	_clear_btn.pressed.connect(_on_clear_pressed)

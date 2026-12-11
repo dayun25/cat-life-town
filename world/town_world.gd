@@ -72,7 +72,7 @@ func _ready() -> void:
 
 	# 稍微增加底部栏高度，给「猫咪图鉴」「编辑建筑」「修断桥」「取消」留足触控空间
 	_bottom_bar.offset_top = -284.0
-
+	SafeAreaHelper.apply_to_town_hud($HUD/TopBar, $HUD/ToastLabel, $HUD/BottomBar)
 	_setup_astar()
 	_setup_hud_buttons()
 	_setup_edit_action_bar()

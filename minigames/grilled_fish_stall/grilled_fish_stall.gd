@@ -46,6 +46,7 @@ var _next_mischief_cd: float = 8.5
 
 
 func _ready() -> void:
+	SafeAreaHelper.apply_to_control($RootVBox, $RootVBox.offset_left, $RootVBox.offset_top, $RootVBox.offset_right, $RootVBox.offset_bottom)
 	_back_btn.pressed.connect(_on_back_pressed)
 	_upgrade_btn.pressed.connect(_on_upgrade_pressed)
 	_mischief_btn.pressed.connect(_on_mischief_tapped)
