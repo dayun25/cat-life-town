@@ -68,10 +68,11 @@ jobs:
               echo "Mirroring release assets for $LATEST_TAG into _site/downloads/..."
               gh release download "$LATEST_TAG" -R "${{ github.repository }}" --dir _site/downloads --clobber || true
 
-              printf '%s' "$LATEST_JSON" | python3 - <<'PY'
+              printf '%s' "$LATEST_JSON" > /tmp/latest_release.json
+              python3 - /tmp/latest_release.json <<'PY'
           import hashlib, json, os, pathlib, re, sys
 
-          rel = json.load(sys.stdin)
+          rel = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
           dl_dir = pathlib.Path("_site/downloads")
           max_pages_file_bytes = 95 * 1024 * 1024  # Keep every Pages-mirrored file safely under 100 MB
 
