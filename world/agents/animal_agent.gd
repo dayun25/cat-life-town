@@ -153,6 +153,28 @@ func _pick_next_destination() -> void:
 func _show_random_chat() -> void:
 	if _bubble == null:
 		return
+	var inst: ResidentInstance = null
+	if species != null and ResidentManager != null:
+		inst = ResidentManager.get_instance_for_species(species.species_id)
+	if inst != null:
+		if inst.stamina <= ResidentInstance.TIRED_STAMINA_THRESHOLD and inst.assigned_building_id == "":
+			if randf() < 0.65:
+				_bubble.text = "💤 正在小憩回体..."
+				_bubble.visible = true
+				_bubble_timer = 2.4
+				return
+		elif inst.stamina <= ResidentInstance.TIRED_STAMINA_THRESHOLD and inst.assigned_building_id != "":
+			if randf() < 0.55:
+				_bubble.text = "💤 困啦，想换班休息~"
+				_bubble.visible = true
+				_bubble_timer = 2.4
+				return
+		var trait_line: String = ResidentManager.get_trait_chat_line(inst.trait_id)
+		if not trait_line.is_empty() and randf() < 0.40:
+			_bubble.text = trait_line
+			_bubble.visible = true
+			_bubble_timer = 2.4
+			return
 	var pool: Array[String] = CHAT_LINES
 	if species != null:
 		var pack_lines := PackLoader.get_chat_lines(species.animal_group)

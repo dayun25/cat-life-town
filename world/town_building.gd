@@ -17,6 +17,7 @@ const SPRITE_TUNING: Dictionary = {
 	"producer_garden": {"scale": 0.60, "offset_y": 10.0, "label_y": -220.0},
 	"producer_supply_dock": {"scale": 0.60, "offset_y": 10.0, "label_y": -242.0},
 	"decor_cat_tree": {"scale": 0.42, "offset_y": 4.0, "label_y": -180.0},
+	"housing_cat_house": {"scale": 0.59, "offset_y": 8.0, "label_y": -252.0},
 }
 
 var data: BuildingData
