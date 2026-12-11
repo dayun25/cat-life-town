@@ -1,30 +1,30 @@
 extends Node
 
 ## 昼夜光影循环、动态天气与每日经营日报管理器（Autoload: TimeWeatherManager）
-## 1 游戏日 = 360 秒（现实 6 分钟），分为清晨 / 午后 / 傍晚 / 夜市 4 个时段；
+## 1 游戏日 = 1200 秒（现实 20 分钟），分为清晨(5分) / 午后(6分) / 傍晚(4分) / 夜市(5分) 4 个时段；
 ## 每日切换晴朗暖阳 / 淅沥小雨 / 樱花微风，并预先掷出明日天气用于日报预告。
 
 signal phase_changed(phase_id: String, display_name: String, tint: Color)
 signal weather_changed(weather_id: String, display_name: String)
 signal day_ended(ledger_summary: Dictionary)
 
-const DAY_DURATION_SEC: float = 360.0
+const DAY_DURATION_SEC: float = 1200.0
 
 const PHASES: Array[Dictionary] = [
 	{
 		"id": "morning",
 		"name": "清晨",
 		"start": 0.0,
-		"end": 90.0,
-		"tint": Color("#FFFDF5"),
+		"end": 300.0,
+		"tint": Color("#FFF7E8"),
 		"lamps_lit": false,
 		"buff_hint": "清晨：码头产鱼 +25%，烤鱼摊 +30%",
 	},
 	{
 		"id": "afternoon",
 		"name": "午后",
-		"start": 90.0,
-		"end": 210.0,
+		"start": 300.0,
+		"end": 660.0,
 		"tint": Color("#FFFFFF"),
 		"lamps_lit": false,
 		"buff_hint": "午后：猫饭馆/洗护屋 +20%",
@@ -32,18 +32,18 @@ const PHASES: Array[Dictionary] = [
 	{
 		"id": "evening",
 		"name": "傍晚",
-		"start": 210.0,
-		"end": 285.0,
-		"tint": Color("#FFE4C4"),
+		"start": 660.0,
+		"end": 900.0,
+		"tint": Color("#E5A37E"),
 		"lamps_lit": true,
 		"buff_hint": "傍晚：全城小费 +15%，休息回体 ×2",
 	},
 	{
 		"id": "night",
 		"name": "夜市",
-		"start": 285.0,
-		"end": 360.0,
-		"tint": Color("#B8C5E2"),
+		"start": 900.0,
+		"end": 1200.0,
+		"tint": Color("#485A8B"),
 		"lamps_lit": true,
 		"buff_hint": "夜市：烤鱼摊/狗区烧烤 +40%",
 	},
@@ -217,11 +217,11 @@ func is_lamps_lit() -> bool:
 	return bool(_get_phase_info(current_phase_id)["lamps_lit"])
 
 
-## 返回傍晚渐亮(0.65)与夜市满亮(1.0)的灯光目标强度，白天为 0.0
+## 返回傍晚渐亮(0.76)与夜市满亮(1.0)的灯光目标强度，白天为 0.0
 func get_lamp_intensity() -> float:
 	match current_phase_id:
 		"evening":
-			return 0.68
+			return 0.76
 		"night":
 			return 1.0
 		_:

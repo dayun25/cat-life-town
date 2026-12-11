@@ -1,23 +1,28 @@
 extends Node
 
-## 小镇昼夜光影、暖黄路灯/店窗发光与动态天气粒子层
-## - 在 TownWorld 挂载 CanvasModulate 平滑过渡四时段暖绘本调色（绝不压暗 HUD / MinigameLayer）
-## - 在 HUD 底层（index 0，mouse_filter = IGNORE）绘制轻柔斜雨丝与樱花花瓣，不阻挡任何点击
-## - 在傍晚/夜市点亮世界坐标下的暖金加法路灯与店窗光晕（自动发现路灯与店铺，也支持外部注入坐标）
+## 小镇昼夜真实 2D 光照、暖黄路灯/店窗 PointLight2D、地面光斑、萤火虫与动态天气粒子层
+## - CanvasModulate 平滑过渡四时段暖绘本调色（清晨柔金 / 午后暖阳 / 傍晚橘霞 / 夜市星蓝，绝不影响 HUD/Minigame）
+## - 真实 PointLight2D（BLEND_MODE_ADD）在傍晚与夜市照亮暗下来的草坪、石板路、建筑门廊与散步小猫
+## - Unshaded 加法光晕层绘制灯头暖芯、地面等距光斑与夜晚漂浮萤火虫
+## - HUD 底层（index 0，mouse_filter = IGNORE）绘制斜雨丝、樱花花瓣与轻柔夜空星点暗角
 
-const TINT_LERP_SPEED: float = 2.4
-const LAMP_FADE_SPEED: float = 1.8
+const TINT_LERP_SPEED: float = 1.8
+const LAMP_FADE_SPEED: float = 1.6
 
 var _world_target: Node2D
 var _hud_layer: CanvasLayer
 var _fallback_weather_layer: CanvasLayer
 var _canvas_modulate: CanvasModulate
+var _point_lights_root: Node2D
+var _point_lights: Array[Dictionary] = [] # { "node": PointLight2D, "base_energy": float, "phase": float }
+var _light_texture: GradientTexture2D
 var _glow_layer: _LanternGlowLayer
 var _weather_ctrl: _WeatherParticleControl
 
 var _target_tint: Color = Color.WHITE
 var _target_lamp_intensity: float = 0.0
 var _current_lamp_intensity: float = 0.0
+var _flicker_time: float = 0.0
 var _auto_discover: bool = true
 var _lights_dirty: bool = false
 var _signals_connected: bool = false
@@ -28,6 +33,9 @@ func setup(world_target: Node2D, hud_layer: CanvasLayer = null, light_positions:
 	_cleanup_spawned_nodes()
 	_world_target = world_target
 	_hud_layer = hud_layer
+
+	if _light_texture == null:
+		_light_texture = _build_radial_light_texture()
 
 	_target_tint = TimeWeatherManager.get_phase_tint()
 	_target_lamp_intensity = TimeWeatherManager.get_lamp_intensity()
@@ -40,7 +48,12 @@ func setup(world_target: Node2D, hud_layer: CanvasLayer = null, light_positions:
 		_canvas_modulate.color = _target_tint
 		_world_target.add_child(_canvas_modulate)
 
-		# 2. 世界空间暖金路灯 & 店窗加法光晕层
+		# 2. 真实 Godot 2D 点光源容器（在暗蓝夜晚照亮地面、小猫与店面）
+		_point_lights_root = Node2D.new()
+		_point_lights_root.name = "AtmospherePointLights"
+		_world_target.add_child(_point_lights_root)
+
+		# 3. 世界空间暖金加法光晕、地面光斑与夜晚萤火虫层（UNSHADED 保证灯芯璀璨不被压暗）
 		_glow_layer = _LanternGlowLayer.new()
 		_glow_layer.name = "AtmosphereLanternGlowLayer"
 		_glow_layer.z_index = 25
@@ -49,14 +62,16 @@ func setup(world_target: Node2D, hud_layer: CanvasLayer = null, light_positions:
 		add_mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 		_glow_layer.material = add_mat
 		_world_target.add_child(_glow_layer)
+		_glow_layer.set_intensity(_current_lamp_intensity, true)
 
-	# 3. 屏幕空间轻量天气粒子层（置于 HUD 最底层，位于小镇之上、按钮之下，完全不截获点击）
+	# 4. 屏幕空间轻量天气粒子与夜空星点暗角层（置于 HUD 最底层，完全不截获点击）
 	_weather_ctrl = _WeatherParticleControl.new()
 	_weather_ctrl.name = "AtmosphereWeatherParticles"
 	_weather_ctrl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_weather_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_weather_ctrl.z_index = -10
 	_weather_ctrl.set_weather(TimeWeatherManager.current_weather, true)
+	_weather_ctrl.set_phase(TimeWeatherManager.current_phase_id, true)
 
 	if _hud_layer != null and is_instance_valid(_hud_layer):
 		_hud_layer.add_child(_weather_ctrl)
@@ -104,12 +119,16 @@ func _process(delta: float) -> void:
 	if _canvas_modulate != null and is_instance_valid(_canvas_modulate):
 		_canvas_modulate.color = _canvas_modulate.color.lerp(_target_tint, clampf(delta * TINT_LERP_SPEED, 0.0, 1.0))
 
+	var target_i: float = _target_lamp_intensity if TimeWeatherManager.is_lamps_lit() else 0.0
+	_current_lamp_intensity = lerpf(_current_lamp_intensity, target_i, clampf(delta * LAMP_FADE_SPEED, 0.0, 1.0))
+	if absf(_current_lamp_intensity - target_i) < 0.004:
+		_current_lamp_intensity = target_i
+
+	_flicker_time += delta
+	_update_point_lights()
+
 	if _glow_layer != null and is_instance_valid(_glow_layer):
-		var target_i: float = _target_lamp_intensity if TimeWeatherManager.is_lamps_lit() else 0.0
-		_current_lamp_intensity = lerpf(_current_lamp_intensity, target_i, clampf(delta * LAMP_FADE_SPEED, 0.0, 1.0))
-		if absf(_current_lamp_intensity - target_i) < 0.004:
-			_current_lamp_intensity = target_i
-		_glow_layer.set_intensity(_current_lamp_intensity)
+		_glow_layer.set_intensity(_current_lamp_intensity, false)
 		if _current_lamp_intensity > 0.005:
 			_glow_layer.step_shimmer(delta)
 
@@ -122,36 +141,42 @@ func _process(delta: float) -> void:
 func set_light_positions(positions: Array) -> void:
 	_auto_discover = false
 	_unbind_ysort_watcher()
-	if _glow_layer == null or not is_instance_valid(_glow_layer):
-		return
 	var sources: Array[Dictionary] = []
 	for raw_pos in positions:
 		if not (raw_pos is Vector2):
 			continue
 		var pos: Vector2 = raw_pos as Vector2
 		sources.append({
-			"pos": pos + Vector2(0.0, -56.0),
-			"radius": 84.0,
+			"kind": "lamp",
+			"pos": pos + Vector2(0.0, -96.0),
+			"ground_pos": pos + Vector2(0.0, 4.0),
+			"radius": 92.0,
+			"light_scale": 2.4,
+			"light_energy": 1.45,
+			"light_color": Color("#FFCE70"),
 			"warmth": 1.0,
 			"phase": pos.x * 0.013 + pos.y * 0.019,
 		})
-	_glow_layer.set_sources(sources)
+	_apply_light_sources(sources)
 
 
 ## 分别指定路灯与店铺坐标，以呈现差异化暖光半径
 func set_lamp_and_shop_positions(lamp_positions: Array, shop_positions: Array) -> void:
 	_auto_discover = false
 	_unbind_ysort_watcher()
-	if _glow_layer == null or not is_instance_valid(_glow_layer):
-		return
 	var sources: Array[Dictionary] = []
 	for raw_pos in lamp_positions:
 		if not (raw_pos is Vector2):
 			continue
 		var pos: Vector2 = raw_pos as Vector2
 		sources.append({
-			"pos": pos + Vector2(0.0, -62.0),
-			"radius": 72.0,
+			"kind": "lamp",
+			"pos": pos + Vector2(0.0, -106.0),
+			"ground_pos": pos + Vector2(0.0, 6.0),
+			"radius": 88.0,
+			"light_scale": 2.55,
+			"light_energy": 1.55,
+			"light_color": Color("#FFD176"),
 			"warmth": 1.0,
 			"phase": pos.x * 0.017 + pos.y * 0.011,
 		})
@@ -160,36 +185,45 @@ func set_lamp_and_shop_positions(lamp_positions: Array, shop_positions: Array) -
 			continue
 		var pos: Vector2 = raw_pos as Vector2
 		sources.append({
-			"pos": pos + Vector2(0.0, -58.0),
-			"radius": 112.0,
-			"warmth": 0.88,
+			"kind": "shop",
+			"pos": pos + Vector2(0.0, -68.0),
+			"ground_pos": pos + Vector2(0.0, 14.0),
+			"radius": 124.0,
+			"light_scale": 3.15,
+			"light_energy": 1.25,
+			"light_color": Color("#FFB964"),
+			"warmth": 0.92,
 			"phase": pos.x * 0.011 + pos.y * 0.023,
 		})
-	_glow_layer.set_sources(sources)
+	_apply_light_sources(sources)
 
 
 ## 动态追加单个暖光点（例如新摆下店铺或灯饰时）
-func add_light_source(world_pos: Vector2, radius: float = 84.0, offset: Vector2 = Vector2(0.0, -56.0)) -> void:
-	if _glow_layer == null or not is_instance_valid(_glow_layer):
-		return
-	_glow_layer.add_source({
+func add_light_source(world_pos: Vector2, radius: float = 92.0, offset: Vector2 = Vector2(0.0, -76.0)) -> void:
+	var src := {
+		"kind": "lamp",
 		"pos": world_pos + offset,
+		"ground_pos": world_pos + Vector2(0.0, 6.0),
 		"radius": radius,
+		"light_scale": 2.4,
+		"light_energy": 1.4,
+		"light_color": Color("#FFCE70"),
 		"warmth": 1.0,
 		"phase": world_pos.x * 0.015 + world_pos.y * 0.017,
-	})
+	}
+	if _glow_layer != null and is_instance_valid(_glow_layer):
+		_glow_layer.add_source(src)
+	_spawn_point_light_for_source(src)
+	_update_point_lights()
 
 
 func clear_light_sources() -> void:
-	if _glow_layer != null and is_instance_valid(_glow_layer):
-		_glow_layer.set_sources([])
+	_apply_light_sources([])
 
 
-## 自动扫描 TownWorld/YSortObjects 中的复古路灯与所有店铺建筑坐标
+## 自动扫描 TownWorld/YSortObjects 中的复古路灯、中央喷泉与所有店铺/住宅建筑坐标
 func refresh_world_lights() -> void:
 	if _world_target == null or not is_instance_valid(_world_target):
-		return
-	if _glow_layer == null or not is_instance_valid(_glow_layer):
 		return
 	var ysort: Node = _world_target.get_node_or_null("YSortObjects")
 	if ysort == null:
@@ -201,26 +235,51 @@ func refresh_world_lights() -> void:
 			continue
 		var node2d: Node2D = child as Node2D
 		var prop_val: Variant = node2d.get("prop_id")
-		if typeof(prop_val) == TYPE_STRING and str(prop_val) == "prop_street_lamp":
-			sources.append({
-				"pos": node2d.position + Vector2(0.0, -64.0),
-				"radius": 74.0,
-				"warmth": 1.0,
-				"phase": node2d.position.x * 0.017 + node2d.position.y * 0.013,
-			})
-			continue
+		if typeof(prop_val) == TYPE_STRING:
+			var pid: String = str(prop_val)
+			if pid == "prop_street_lamp":
+				sources.append({
+					"kind": "lamp",
+					"pos": node2d.position + Vector2(0.0, -108.0),
+					"ground_pos": node2d.position + Vector2(0.0, 6.0),
+					"radius": 90.0,
+					"light_scale": 2.65,
+					"light_energy": 1.55,
+					"light_color": Color("#FFD37A"),
+					"warmth": 1.0,
+					"phase": node2d.position.x * 0.017 + node2d.position.y * 0.013,
+				})
+				continue
+			elif pid == "prop_fish_fountain":
+				sources.append({
+					"kind": "fountain",
+					"pos": node2d.position + Vector2(0.0, -34.0),
+					"ground_pos": node2d.position + Vector2(0.0, 4.0),
+					"radius": 96.0,
+					"light_scale": 2.15,
+					"light_energy": 0.90,
+					"light_color": Color("#94DCFF"),
+					"warmth": 0.78,
+					"phase": node2d.position.x * 0.019 + node2d.position.y * 0.011,
+				})
+				continue
 
 		var data_val: Variant = node2d.get("data")
 		if data_val is BuildingData:
 			var b_data: BuildingData = data_val as BuildingData
 			if b_data.category != "decor":
 				sources.append({
-					"pos": node2d.position + Vector2(0.0, -62.0),
-					"radius": 110.0,
-					"warmth": 0.85,
+					"kind": "shop",
+					"pos": node2d.position + Vector2(0.0, -68.0),
+					"ground_pos": node2d.position + Vector2(0.0, 14.0),
+					"radius": 128.0,
+					"light_scale": 3.25,
+					"light_energy": 1.28,
+					"light_color": Color("#FFBC66"),
+					"warmth": 0.92,
 					"phase": node2d.position.x * 0.011 + node2d.position.y * 0.019,
 				})
-	_glow_layer.set_sources(sources)
+	_apply_light_sources(sources)
 
 
 func get_active_light_count() -> int:
@@ -229,12 +288,90 @@ func get_active_light_count() -> int:
 	return _glow_layer.get_source_count()
 
 
+func get_point_light_count() -> int:
+	return _point_lights.size()
+
+
 func get_canvas_modulate() -> CanvasModulate:
 	return _canvas_modulate
 
 
 func get_weather_control() -> Control:
 	return _weather_ctrl
+
+
+func _apply_light_sources(sources: Array[Dictionary]) -> void:
+	if _glow_layer != null and is_instance_valid(_glow_layer):
+		_glow_layer.set_sources(sources)
+	_rebuild_point_lights(sources)
+
+
+func _rebuild_point_lights(sources: Array[Dictionary]) -> void:
+	for entry in _point_lights:
+		var node: PointLight2D = entry.get("node") as PointLight2D
+		if node != null and is_instance_valid(node):
+			node.queue_free()
+	_point_lights.clear()
+
+	if _point_lights_root == null or not is_instance_valid(_point_lights_root):
+		return
+	for src in sources:
+		_spawn_point_light_for_source(src)
+	_update_point_lights()
+
+
+func _spawn_point_light_for_source(src: Dictionary) -> void:
+	if _point_lights_root == null or not is_instance_valid(_point_lights_root):
+		return
+	var light := PointLight2D.new()
+	light.texture = _light_texture
+	light.blend_mode = Light2D.BLEND_MODE_ADD
+	light.position = src.get("pos", Vector2.ZERO) as Vector2
+	light.color = src.get("light_color", Color("#FFD176")) as Color
+	light.texture_scale = float(src.get("light_scale", 2.5))
+	light.energy = 0.0
+	light.visible = false
+	_point_lights_root.add_child(light)
+	_point_lights.append({
+		"node": light,
+		"base_energy": float(src.get("light_energy", 1.35)),
+		"phase": float(src.get("phase", 0.0)),
+	})
+
+
+func _update_point_lights() -> void:
+	var lit: bool = _current_lamp_intensity > 0.005
+	for entry in _point_lights:
+		var light: PointLight2D = entry.get("node") as PointLight2D
+		if light == null or not is_instance_valid(light):
+			continue
+		light.visible = lit
+		if lit:
+			var base_e: float = float(entry.get("base_energy", 1.35))
+			var ph: float = float(entry.get("phase", 0.0))
+			var shimmer: float = 0.94 + 0.06 * sin(_flicker_time * 2.7 + ph)
+			light.energy = base_e * _current_lamp_intensity * shimmer
+		else:
+			light.energy = 0.0
+
+
+func _build_radial_light_texture() -> GradientTexture2D:
+	var grad := Gradient.new()
+	grad.offsets = PackedFloat32Array([0.0, 0.25, 0.58, 1.0])
+	grad.colors = PackedColorArray([
+		Color(1.0, 1.0, 1.0, 1.0),
+		Color(1.0, 0.96, 0.88, 0.78),
+		Color(1.0, 0.86, 0.66, 0.26),
+		Color(1.0, 0.78, 0.52, 0.0),
+	])
+	var tex := GradientTexture2D.new()
+	tex.gradient = grad
+	tex.width = 256
+	tex.height = 256
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(0.5, 0.0)
+	return tex
 
 
 func _connect_time_weather_signals() -> void:
@@ -274,9 +411,11 @@ func _on_ysort_changed(_node: Node) -> void:
 	_lights_dirty = true
 
 
-func _on_phase_changed(_phase_id: String, _display_name: String, tint: Color) -> void:
+func _on_phase_changed(phase_id: String, _display_name: String, tint: Color) -> void:
 	_target_tint = tint
 	_target_lamp_intensity = TimeWeatherManager.get_lamp_intensity()
+	if _weather_ctrl != null and is_instance_valid(_weather_ctrl):
+		_weather_ctrl.set_phase(phase_id, false)
 
 
 func _on_weather_changed(weather_id: String, _display_name: String) -> void:
@@ -288,6 +427,11 @@ func _cleanup_spawned_nodes() -> void:
 	if _canvas_modulate != null and is_instance_valid(_canvas_modulate):
 		_canvas_modulate.queue_free()
 	_canvas_modulate = null
+
+	if _point_lights_root != null and is_instance_valid(_point_lights_root):
+		_point_lights_root.queue_free()
+	_point_lights_root = null
+	_point_lights.clear()
 
 	if _glow_layer != null and is_instance_valid(_glow_layer):
 		_glow_layer.queue_free()
@@ -302,11 +446,33 @@ func _cleanup_spawned_nodes() -> void:
 	_fallback_weather_layer = null
 
 
-## 世界坐标暖金加法路灯与店窗光晕绘制节点
+## 世界坐标暖金加法灯芯光晕、等距地面光斑与夜晚漂浮萤火虫绘制节点
 class _LanternGlowLayer extends Node2D:
+	const FIREFLY_COUNT: int = 28
+
 	var _sources: Array[Dictionary] = []
+	var _fireflies: Array[Dictionary] = []
 	var _intensity: float = 0.0
 	var _time_sec: float = 0.0
+
+	func _ready() -> void:
+		_init_fireflies()
+
+	func _init_fireflies() -> void:
+		_fireflies.clear()
+		var center: Vector2 = IsoGrid.grid_to_world(Vector2i(6, 7))
+		for i in range(FIREFLY_COUNT):
+			var angle: float = (float(i) / float(FIREFLY_COUNT)) * TAU + randf_range(-0.2, 0.2)
+			var dist: float = randf_range(160.0, 920.0)
+			_fireflies.append({
+				"base": center + Vector2(cos(angle) * dist, sin(angle) * dist * 0.58),
+				"amp_x": randf_range(16.0, 42.0),
+				"amp_y": randf_range(10.0, 28.0),
+				"freq": randf_range(0.45, 1.15),
+				"blink_freq": randf_range(1.6, 3.2),
+				"phase": randf_range(0.0, TAU),
+				"radius": randf_range(3.2, 5.6),
+			})
 
 	func set_sources(sources: Array[Dictionary]) -> void:
 		_sources = sources
@@ -319,9 +485,9 @@ class _LanternGlowLayer extends Node2D:
 	func get_source_count() -> int:
 		return _sources.size()
 
-	func set_intensity(val: float) -> void:
+	func set_intensity(val: float, force: bool = false) -> void:
 		var clamped: float = clampf(val, 0.0, 1.0)
-		if absf(_intensity - clamped) > 0.002:
+		if force or absf(_intensity - clamped) > 0.002:
 			_intensity = clamped
 			visible = _intensity > 0.004
 			queue_redraw()
@@ -331,28 +497,68 @@ class _LanternGlowLayer extends Node2D:
 		queue_redraw()
 
 	func _draw() -> void:
-		if _intensity <= 0.004 or _sources.is_empty():
+		if _intensity <= 0.004:
 			return
 		for src in _sources:
+			var kind: String = str(src.get("kind", "lamp"))
 			var pos: Vector2 = src["pos"] as Vector2
-			var base_r: float = float(src.get("radius", 80.0))
+			var gpos: Vector2 = src.get("ground_pos", pos + Vector2(0.0, 88.0)) as Vector2
+			var base_r: float = float(src.get("radius", 90.0))
 			var warmth: float = float(src.get("warmth", 1.0))
 			var ph: float = float(src.get("phase", 0.0))
-			var breath: float = 1.0 + sin(_time_sec * 2.1 + ph) * 0.07
+			var breath: float = 1.0 + sin(_time_sec * 2.3 + ph) * 0.075
 			var r: float = base_r * breath
 			var a: float = _intensity * warmth
 
-			# 多层柔光同心圆（配合 BLEND_MODE_ADD 营造绘本暖灯氛围）
-			draw_circle(pos, r, Color(1.0, 0.72, 0.30, 0.08 * a))
-			draw_circle(pos, r * 0.68, Color(1.0, 0.80, 0.42, 0.14 * a))
-			draw_circle(pos, r * 0.38, Color(1.0, 0.89, 0.62, 0.22 * a))
-			draw_circle(pos, r * 0.16, Color(1.0, 0.96, 0.82, 0.34 * a))
+			if kind == "fountain":
+				# 中央鱼形喷泉：柔和月光水波辉光
+				draw_set_transform(gpos, 0.0, Vector2(1.55, 0.78))
+				draw_circle(Vector2.ZERO, r * 0.72, Color(0.55, 0.86, 1.0, 0.14 * a))
+				draw_circle(Vector2.ZERO, r * 0.42, Color(0.76, 0.94, 1.0, 0.22 * a))
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+				continue
+
+			# 1. 地面等距暖光投射池（贴合 2.5D 石板路与草坪透视）
+			draw_set_transform(gpos, 0.0, Vector2(1.65, 0.82))
+			draw_circle(Vector2.ZERO, r * 0.85, Color(1.0, 0.68, 0.26, 0.14 * a))
+			draw_circle(Vector2.ZERO, r * 0.50, Color(1.0, 0.80, 0.42, 0.20 * a))
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+			# 2. 灯头 / 店窗璀璨多层暖光辉光
+			draw_circle(pos, r, Color(1.0, 0.68, 0.24, 0.14 * a))
+			draw_circle(pos, r * 0.65, Color(1.0, 0.78, 0.38, 0.24 * a))
+			draw_circle(pos, r * 0.34, Color(1.0, 0.90, 0.62, 0.40 * a))
+			if kind == "lamp":
+				# 复古路灯明亮灯芯 + 轻柔星芒
+				draw_circle(pos, r * 0.14, Color(1.0, 0.98, 0.86, 0.72 * a))
+				var ray: float = r * 0.30
+				draw_line(pos + Vector2(-ray, 0.0), pos + Vector2(ray, 0.0), Color(1.0, 0.95, 0.76, 0.34 * a), 2.2, true)
+				draw_line(pos + Vector2(0.0, -ray), pos + Vector2(0.0, ray), Color(1.0, 0.95, 0.76, 0.34 * a), 2.2, true)
+			else:
+				draw_circle(pos, r * 0.16, Color(1.0, 0.95, 0.78, 0.44 * a))
+
+		# 3. 傍晚/夜市草坪与树荫间的金色萤火虫
+		for ff in _fireflies:
+			var base: Vector2 = ff["base"] as Vector2
+			var ph: float = float(ff["phase"])
+			var freq: float = float(ff["freq"])
+			var blink: float = 0.25 + 0.75 * pow(0.5 + 0.5 * sin(_time_sec * float(ff["blink_freq"]) + ph), 2.0)
+			var fpos := base + Vector2(
+				sin(_time_sec * freq + ph) * float(ff["amp_x"]),
+				cos(_time_sec * freq * 0.85 + ph * 1.3) * float(ff["amp_y"])
+			)
+			var fr: float = float(ff["radius"])
+			var fa: float = _intensity * blink
+			draw_circle(fpos, fr * 3.4, Color(1.0, 0.86, 0.36, 0.16 * fa))
+			draw_circle(fpos, fr * 1.6, Color(1.0, 0.94, 0.58, 0.42 * fa))
+			draw_circle(fpos, fr * 0.72, Color(1.0, 1.0, 0.88, 0.85 * fa))
 
 
-## 轻量化全屏天气粒子控件（斜雨丝 + 樱花漂浮花瓣，零外置贴图，不阻塞输入）
+## 轻量化全屏天气粒子 + 傍晚晚霞/夜空星点暗角控件（零外置贴图，不阻塞输入）
 class _WeatherParticleControl extends Control:
 	const RAIN_COUNT: int = 58
 	const SAKURA_COUNT: int = 38
+	const STAR_COUNT: int = 26
 	const SAKURA_COLORS: Array[Color] = [
 		Color("#FFB7C9"),
 		Color("#FFC9D9"),
@@ -361,10 +567,14 @@ class _WeatherParticleControl extends Control:
 	]
 
 	var _weather_id: String = "sunny"
+	var _phase_id: String = "morning"
 	var _active_alpha: float = 0.0
+	var _night_alpha: float = 0.0
+	var _evening_alpha: float = 0.0
 	var _time_sec: float = 0.0
 	var _raindrops: Array[Dictionary] = []
 	var _petals: Array[Dictionary] = []
+	var _stars: Array[Dictionary] = []
 	var _initialized_size: Vector2 = Vector2.ZERO
 
 	func _ready() -> void:
@@ -378,6 +588,13 @@ class _WeatherParticleControl extends Control:
 		_ensure_particles(false)
 		queue_redraw()
 
+	func set_phase(phase_id: String, immediate: bool = false) -> void:
+		_phase_id = phase_id
+		if immediate:
+			_night_alpha = 1.0 if _phase_id == "night" else 0.0
+			_evening_alpha = 1.0 if _phase_id == "evening" else 0.0
+		queue_redraw()
+
 	func _process(delta: float) -> void:
 		if not visible:
 			return
@@ -386,7 +603,17 @@ class _WeatherParticleControl extends Control:
 		if absf(_active_alpha - target_alpha) < 0.005:
 			_active_alpha = target_alpha
 
-		if _active_alpha <= 0.005:
+		var target_night: float = 1.0 if _phase_id == "night" else 0.0
+		_night_alpha = lerpf(_night_alpha, target_night, clampf(delta * 1.8, 0.0, 1.0))
+		if absf(_night_alpha - target_night) < 0.004:
+			_night_alpha = target_night
+
+		var target_evening: float = 1.0 if _phase_id == "evening" else 0.0
+		_evening_alpha = lerpf(_evening_alpha, target_evening, clampf(delta * 1.8, 0.0, 1.0))
+		if absf(_evening_alpha - target_evening) < 0.004:
+			_evening_alpha = target_evening
+
+		if _active_alpha <= 0.005 and _night_alpha <= 0.005 and _evening_alpha <= 0.005:
 			return
 
 		var area: Vector2 = _get_area_size()
@@ -394,10 +621,11 @@ class _WeatherParticleControl extends Control:
 			_ensure_particles(true)
 
 		_time_sec += delta
-		if _weather_id == "rainy":
-			_step_rain(delta, area)
-		elif _weather_id == "sakura":
-			_step_sakura(delta, area)
+		if _active_alpha > 0.005:
+			if _weather_id == "rainy":
+				_step_rain(delta, area)
+			elif _weather_id == "sakura":
+				_step_sakura(delta, area)
 		queue_redraw()
 
 	func _get_area_size() -> Vector2:
@@ -440,6 +668,15 @@ class _WeatherParticleControl extends Control:
 					"color": SAKURA_COLORS[randi() % SAKURA_COLORS.size()],
 					"alpha": randf_range(0.65, 0.90),
 				})
+		if reset_positions or _stars.is_empty():
+			_stars.clear()
+			for _i in range(STAR_COUNT):
+				_stars.append({
+					"pos": Vector2(randf_range(24.0, area.x - 24.0), randf_range(28.0, area.y * 0.28)),
+					"radius": randf_range(1.6, 3.2),
+					"freq": randf_range(1.4, 3.4),
+					"phase": randf_range(0.0, TAU),
+				})
 
 	func _step_rain(delta: float, area: Vector2) -> void:
 		for drop in _raindrops:
@@ -471,11 +708,36 @@ class _WeatherParticleControl extends Control:
 			petal["pos"] = p
 
 	func _draw() -> void:
+		var area: Vector2 = _get_area_size()
+
+		# 1. 傍晚柔橘晚霞顶缘薄光
+		if _evening_alpha > 0.005:
+			for step in range(4):
+				var band_h: float = area.y * 0.075
+				var band_a: float = (0.11 - float(step) * 0.024) * _evening_alpha
+				draw_rect(Rect2(0.0, float(step) * band_h, area.x, band_h), Color(0.98, 0.54, 0.30, maxf(0.0, band_a)), true)
+
+		# 2. 夜市温柔深蓝星夜顶缘渐变 + 闪烁小星星
+		if _night_alpha > 0.005:
+			for step in range(5):
+				var band_h: float = area.y * 0.072
+				var band_a: float = (0.28 - float(step) * 0.052) * _night_alpha
+				draw_rect(Rect2(0.0, float(step) * band_h, area.x, band_h), Color(0.09, 0.13, 0.28, maxf(0.0, band_a)), true)
+			# 底部轻微夜幕暗角
+			draw_rect(Rect2(0.0, area.y * 0.86, area.x, area.y * 0.14), Color(0.08, 0.12, 0.26, 0.16 * _night_alpha), true)
+			for st in _stars:
+				var sp: Vector2 = st["pos"] as Vector2
+				var sr: float = float(st["radius"])
+				var tw: float = 0.35 + 0.65 * (0.5 + 0.5 * sin(_time_sec * float(st["freq"]) + float(st["phase"])))
+				var sa: float = _night_alpha * tw
+				draw_circle(sp, sr * 2.2, Color(0.95, 0.96, 1.0, 0.16 * sa))
+				draw_circle(sp, sr, Color(1.0, 0.98, 0.88, 0.82 * sa))
+
+		# 3. 动态天气粒子（斜雨丝 / 樱花花瓣）
 		if _active_alpha <= 0.005:
 			return
 		if _weather_id == "rainy":
-			# 柔和淡蓝雨雾薄纱（轻微柔化对比，绝不发灰刺眼）
-			draw_rect(Rect2(Vector2.ZERO, _get_area_size()), Color(0.68, 0.80, 0.94, 0.055 * _active_alpha), true)
+			draw_rect(Rect2(Vector2.ZERO, area), Color(0.68, 0.80, 0.94, 0.055 * _active_alpha), true)
 			for drop in _raindrops:
 				var p: Vector2 = drop["pos"] as Vector2
 				var dir: Vector2 = Vector2(float(drop["vx"]), float(drop["vy"])).normalized()

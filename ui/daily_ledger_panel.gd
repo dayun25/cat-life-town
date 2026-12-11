@@ -266,17 +266,28 @@ func _build_ui() -> void:
 	_forecast_tip_label.add_theme_font_size_override("font_size", 21)
 	fc_vbox.add_child(_forecast_tip_label)
 
-	# 5. 底部珊瑚橙 CTA 按钮
-	var btn_holder := CenterContainer.new()
-	root_vbox.add_child(btn_holder)
+	# 5. 底部按钮行（主 CTA + 便捷切换时段预览）
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 14)
+	root_vbox.add_child(btn_row)
+
+	var preview_btn := Button.new()
+	preview_btn.text = "切换下一时段"
+	preview_btn.custom_minimum_size = Vector2(220.0, 78.0)
+	preview_btn.add_theme_font_size_override("font_size", 24)
+	StorybookUI.style_cta_button(preview_btn, "wood", 18)
+	preview_btn.pressed.connect(_on_preview_phase_pressed)
+	btn_row.add_child(preview_btn)
 
 	_cta_btn = Button.new()
 	_cta_btn.text = "迎接新的一天！"
-	_cta_btn.custom_minimum_size = Vector2(460.0, 82.0)
-	_cta_btn.add_theme_font_size_override("font_size", 30)
+	_cta_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cta_btn.custom_minimum_size = Vector2(320.0, 78.0)
+	_cta_btn.add_theme_font_size_override("font_size", 28)
 	StorybookUI.style_cta_button(_cta_btn, "coral", 20)
 	_cta_btn.pressed.connect(_on_cta_pressed)
-	btn_holder.add_child(_cta_btn)
+	btn_row.add_child(_cta_btn)
 
 
 func _build_metric_tile(
@@ -466,6 +477,14 @@ func _on_backdrop_input(event: InputEvent) -> void:
 
 func _on_cta_pressed() -> void:
 	_close_panel(true)
+
+
+func _on_preview_phase_pressed() -> void:
+	if TimeWeatherManager != null:
+		TimeWeatherManager.advance_phase_for_preview()
+		if GameManager != null:
+			GameManager.show_toast("已切换至「%s」光影氛围~" % TimeWeatherManager.get_phase_display_name())
+	_close_panel(false)
 
 
 func _close_panel(celebrate: bool) -> void:
