@@ -30,6 +30,7 @@
 - [04-开发路线图与待讨论清单](docs/04-roadmap-and-open-decisions.md) — 4 周可玩 Demo 排期与换电脑后可直接继续推进的问题清单
 - [05-MVP 详细玩法策划案](docs/05-mvp-detailed-spec.md) — 新手前 10 分钟体验流、3 家核心店横屏 UI 布局、精确判定规则与基础经济数值
 - [06-AI 辅助美术与素材生产规范](docs/06-art-and-asset-pipeline.md) — 画风统一宪法、可直接复用的 Prompt 模板、5 分钟修图 SOP、小猫部件拼装动画与 MVP 最小资产清单
+- [07-深度经营系统详细设计方案（v2.0）](docs/07-management-system-v2-spec.md) — 多线原料供应链、昼夜光影与天气日报、猫咪个体养成与体力轮班、菜谱研发树、邻接商圈加成、委托板/镇长等级与 3 期实施拆解
 
 ## 快速运行（Godot 4）
 
