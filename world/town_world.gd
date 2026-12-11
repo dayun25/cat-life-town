@@ -6,8 +6,15 @@ const BUILDING_SCRIPT := preload("res://world/town_building.gd")
 const PROP_SCRIPT := preload("res://world/town_prop.gd")
 const ANIMAL_SCENE := preload("res://world/agents/animal_agent.tscn")
 const STRAY_CAT_SCRIPT := preload("res://world/stray_cat_agent.gd")
+const ATMOSPHERE_SCRIPT := preload("res://world/atmosphere_overlay.gd")
 const ROSTER_PANEL_SCRIPT := preload("res://ui/resident_roster_panel.gd")
 const OFFLINE_POPUP_SCRIPT := preload("res://ui/offline_earnings_popup.gd")
+const TIME_BADGE_SCRIPT := preload("res://ui/time_weather_badge.gd")
+const GOAL_STRIP_SCRIPT := preload("res://ui/goal_tracker_strip.gd")
+const INSPECTOR_SCRIPT := preload("res://ui/building_inspector_popup.gd")
+const WAREHOUSE_SCRIPT := preload("res://ui/warehouse_panel.gd")
+const QUEST_BOARD_SCRIPT := preload("res://ui/quest_board_panel.gd")
+const LEDGER_PANEL_SCRIPT := preload("res://ui/daily_ledger_panel.gd")
 
 const MAX_STRAY_CATS: int = 1
 const STRAY_INITIAL_DELAY: float = 25.0
@@ -32,6 +39,10 @@ const CORE_BUILDING_IDS: Array[String] = [
 @onready var _minigame_layer: CanvasLayer = $MinigameLayer
 
 var _overlay_layer: CanvasLayer
+var _atmosphere_overlay: Node
+var _status_strip: HBoxContainer
+var _time_weather_badge: Button
+var _goal_tracker_strip: PanelContainer
 var _coin_val_label: Label
 var _fish_val_label: Label
 var _fame_val_label: Label
@@ -88,14 +99,18 @@ func _ready() -> void:
 
 	_setup_astar()
 	_setup_hud_buttons()
+	_setup_status_strip()
 	_setup_build_drawer()
 	_setup_build_status_bar()
 	_setup_edit_action_bar()
 	_connect_signals()
 
-	# 统一应用多比例自适应限宽 + 移动端安全区（涵盖顶部栏、Toast、底部 Dock、抽屉与编辑栏）
+	# 调整 Toast 位置避开顶部昼夜/目标状态条，并统一应用多比例自适应限宽 + 移动端安全区
+	_toast_label.offset_top = 168.0
+	_toast_label.offset_bottom = 228.0
+	var extra_top: Array[Control] = [_status_strip]
 	var extra_bottom: Array[Control] = [_build_drawer, _build_status_bar, _edit_action_bar]
-	SafeAreaHelper.apply_to_town_hud(_top_bar, _toast_label, _bottom_bar, extra_bottom, SafeAreaHelper.DEFAULT_HUD_MAX_W)
+	SafeAreaHelper.apply_to_town_hud(_top_bar, _toast_label, _bottom_bar, extra_bottom, SafeAreaHelper.DEFAULT_HUD_MAX_W, extra_top)
 
 	# 按屏幕分辨率与长宽比自适应居中聚焦小镇
 	_apply_responsive_camera_framing()
@@ -112,6 +127,7 @@ func _ready() -> void:
 	var raw_buildings: Array = raw_buildings_var as Array if typeof(raw_buildings_var) == TYPE_ARRAY else []
 
 	if SaveManager.apply_loaded_data(loaded) and not raw_buildings.is_empty():
+		QuestManager.set_loading_state(true)
 		GameManager.placed_buildings.clear()
 		for b_entry_var in raw_buildings:
 			if typeof(b_entry_var) != TYPE_DICTIONARY:
@@ -123,15 +139,20 @@ func _ready() -> void:
 				var lv: int = int(b_entry.get("level", GameManager.get_shop_level(bid)))
 				_place_building_internal(bid, cell, true, lv)
 		_ensure_starter_spots_present(false)
+		QuestManager.set_loading_state(false)
+		SynergyManager.recalculate(GameManager.placed_buildings)
 		_check_and_show_offline_earnings(prev_saved_unix)
 		SaveManager.save_game()
-		GameManager.show_toast("欢迎回到猫咪生活小镇！店铺与码头已就位，直接点击开玩~")
+		GameManager.show_toast("欢迎回到猫咪生活小镇！店铺与码头已就位，点击建筑查看经营详情~")
 	else:
+		QuestManager.set_loading_state(true)
 		_ensure_starter_spots_present(true)
+		QuestManager.set_loading_state(false)
+		SynergyManager.recalculate(GameManager.placed_buildings)
 		SaveManager.save_game()
-		GameManager.show_toast("欢迎来到猫咪生活小镇！直接点击店铺或钓鱼码头开玩~")
+		GameManager.show_toast("欢迎来到猫咪生活小镇！点击店铺或钓鱼码头开启经营之旅~")
 
-	# 生成小镇街景装饰、东侧断桥地标与常驻动物（含跨区串门好友）
+	# 生成小镇街景装饰、东侧断桥地标、常驻动物与昼夜天气光影氛围层
 	PackLoader.sync_unlocked_packs()
 	_spawn_ambient_props()
 	_setup_bridge_landmark()
@@ -139,6 +160,12 @@ func _ready() -> void:
 	for species in ResidentManager.residents:
 		_spawn_cat_agent(species)
 
+	_atmosphere_overlay = ATMOSPHERE_SCRIPT.new()
+	_atmosphere_overlay.name = "AtmosphereOverlay"
+	add_child(_atmosphere_overlay)
+	_atmosphere_overlay.call("setup", self, _hud)
+
+	_sync_all_shortage_badges()
 	_refresh_resource_hud(EconomyManager.coins, EconomyManager.fish, EconomyManager.fame)
 
 
@@ -167,28 +194,49 @@ func _process(delta: float) -> void:
 		if _toast_timer <= 0.0:
 			_toast_label.visible = false
 
-	# 街角流浪猫定时刷新（开局不久刷出第 1 只，最多同时存在 2 只，救助后约 35 秒补刷）
+	# 街角流浪猫定时刷新（雨天刷新速度翻倍，其余天气舒缓刷新，最多同时存在 1 只）
 	_prune_invalid_strays()
 	if not MiniGameBridge.is_in_minigame and _stray_cats.size() < MAX_STRAY_CATS:
-		_stray_spawn_timer -= delta
+		var stray_speed: float = TimeWeatherManager.get_stray_spawn_multiplier() if TimeWeatherManager != null else 1.0
+		_stray_spawn_timer -= delta * stray_speed
 		if _stray_spawn_timer <= 0.0:
 			_spawn_stray_cat()
 			_stray_spawn_timer = STRAY_RESPAWN_DELAY
 
-	# 建造模式 / 移动建筑模式实时显示网格预览
+	# 建造模式 / 移动建筑模式实时显示网格预览 + 邻接商圈组合提示
 	if not MiniGameBridge.is_in_minigame:
 		if _pending_build_id != "":
 			var hovered_cell: Vector2i = IsoGrid.world_to_grid(get_global_mouse_position())
 			var b_data: BuildingData = GameManager.building_catalog[_pending_build_id] as BuildingData
 			if b_data != null:
 				var cells: Array[Vector2i] = _get_footprint_cells(hovered_cell, b_data.footprint)
-				_ground.set_build_preview(cells, _can_place_building(b_data, hovered_cell))
+				var can_place: bool = _can_place_building(b_data, hovered_cell)
+				_ground.set_build_preview(cells, can_place)
+				if can_place:
+					var preview_combos: Array[Dictionary] = SynergyManager.preview_synergies_at(_pending_build_id, hovered_cell, GameManager.placed_buildings)
+					if not preview_combos.is_empty():
+						var names: Array[String] = []
+						for c_dict in preview_combos:
+							names.append("【%s +%d%%】" % [str(c_dict["name"]), int(round(float(c_dict["bonus"]) * 100.0))])
+						_build_status_label.text = "建造「%s」· 触发 %s" % [b_data.display_name, " ".join(names)]
+					else:
+						_build_status_label.text = "正在建造「%s」— 点击空闲草地放置" % b_data.display_name
 		elif _edit_mode and _is_moving_building and _selected_edit_building != null and is_instance_valid(_selected_edit_building):
 			var hovered_cell: Vector2i = IsoGrid.world_to_grid(get_global_mouse_position())
 			var b_data: BuildingData = _selected_edit_building.data
 			if b_data != null:
 				var cells: Array[Vector2i] = _get_footprint_cells(hovered_cell, b_data.footprint)
-				_ground.set_build_preview(cells, _can_move_building_to(_selected_edit_building, hovered_cell))
+				var can_move: bool = _can_move_building_to(_selected_edit_building, hovered_cell)
+				_ground.set_build_preview(cells, can_move)
+				if can_move:
+					var preview_combos: Array[Dictionary] = SynergyManager.preview_synergies_at(b_data.building_id, hovered_cell, GameManager.placed_buildings, _selected_edit_building.grid_origin)
+					if not preview_combos.is_empty():
+						var names: Array[String] = []
+						for c_dict in preview_combos:
+							names.append("【%s +%d%%】" % [str(c_dict["name"]), int(round(float(c_dict["bonus"]) * 100.0))])
+						_edit_info_label.text = "移动「%s」· 触发 %s" % [b_data.display_name, " ".join(names)]
+					else:
+						_edit_info_label.text = "移动「%s」：点击地图空位放置" % b_data.display_name
 
 
 func _setup_astar() -> void:
@@ -323,22 +371,34 @@ func _setup_hud_buttons() -> void:
 	)
 	_top_hbox.add_child(audio_btn)
 
-	# 底部精简浮动 Dock（仅 1 行 4 键，把 85%+ 屏幕还给 2.5D 猫咪小镇！）
+	# 底部精简浮动 Dock（1 行 5 键：建造 / 仓库 / 图鉴 / 整理 / 狗区，紧凑易触控）
+	_dock_row.add_theme_constant_override("separation", 8)
+
 	_build_toggle_btn = Button.new()
 	_build_toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_build_toggle_btn.custom_minimum_size = Vector2(0, 68)
-	_build_toggle_btn.add_theme_font_size_override("font_size", 22)
-	_build_toggle_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_hammer_build.png", 34)
+	_build_toggle_btn.add_theme_font_size_override("font_size", 20)
+	_build_toggle_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_hammer_build.png", 28)
 	_build_toggle_btn.text = "建造"
 	StorybookUI.style_cta_button(_build_toggle_btn, "coral", 17)
 	_build_toggle_btn.pressed.connect(_on_build_drawer_toggle)
 	_dock_row.add_child(_build_toggle_btn)
 
+	var warehouse_btn := Button.new()
+	warehouse_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	warehouse_btn.custom_minimum_size = Vector2(0, 68)
+	warehouse_btn.add_theme_font_size_override("font_size", 20)
+	warehouse_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_fresh_fish.png", 28)
+	warehouse_btn.text = "仓库"
+	StorybookUI.style_cta_button(warehouse_btn, "cream", 17)
+	warehouse_btn.pressed.connect(_on_warehouse_button_pressed)
+	_dock_row.add_child(warehouse_btn)
+
 	var roster_btn := Button.new()
 	roster_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	roster_btn.custom_minimum_size = Vector2(0, 68)
-	roster_btn.add_theme_font_size_override("font_size", 22)
-	roster_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_cat_paw.png", 34)
+	roster_btn.add_theme_font_size_override("font_size", 20)
+	roster_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_cat_paw.png", 28)
 	roster_btn.text = "图鉴"
 	StorybookUI.style_cta_button(roster_btn, "gold", 17)
 	roster_btn.pressed.connect(_on_roster_button_pressed)
@@ -347,8 +407,8 @@ func _setup_hud_buttons() -> void:
 	_edit_toggle_btn = Button.new()
 	_edit_toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_edit_toggle_btn.custom_minimum_size = Vector2(0, 68)
-	_edit_toggle_btn.add_theme_font_size_override("font_size", 22)
-	_edit_toggle_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_bell_serve.png", 32)
+	_edit_toggle_btn.add_theme_font_size_override("font_size", 20)
+	_edit_toggle_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_bell_serve.png", 28)
 	_edit_toggle_btn.text = "整理"
 	StorybookUI.style_cta_button(_edit_toggle_btn, "wood", 17)
 	_edit_toggle_btn.pressed.connect(_on_edit_toggle_pressed)
@@ -357,12 +417,39 @@ func _setup_hud_buttons() -> void:
 	_bridge_hud_btn = Button.new()
 	_bridge_hud_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bridge_hud_btn.custom_minimum_size = Vector2(0, 68)
-	_bridge_hud_btn.add_theme_font_size_override("font_size", 21)
-	_bridge_hud_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_bridge_dog.png", 34)
+	_bridge_hud_btn.add_theme_font_size_override("font_size", 19)
+	_bridge_hud_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_bridge_dog.png", 28)
 	_bridge_hud_btn.text = "狗区"
 	StorybookUI.style_cta_button(_bridge_hud_btn, "mint", 17)
 	_bridge_hud_btn.pressed.connect(_on_bridge_hud_btn_pressed)
 	_dock_row.add_child(_bridge_hud_btn)
+
+
+func _setup_status_strip() -> void:
+	_status_strip = HBoxContainer.new()
+	_status_strip.name = "StatusStrip"
+	_status_strip.anchor_left = 0.0
+	_status_strip.anchor_right = 1.0
+	_status_strip.anchor_top = 0.0
+	_status_strip.anchor_bottom = 0.0
+	_status_strip.offset_left = 20.0
+	_status_strip.offset_right = -20.0
+	_status_strip.offset_top = 104.0
+	_status_strip.offset_bottom = 160.0
+	_status_strip.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_status_strip.add_theme_constant_override("separation", 10)
+	_status_strip.mouse_filter = Control.MOUSE_FILTER_PASS
+	_hud.add_child(_status_strip)
+
+	_time_weather_badge = TIME_BADGE_SCRIPT.new() as Button
+	_time_weather_badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_time_weather_badge.call("set_overlay_parent", _overlay_layer)
+	_status_strip.add_child(_time_weather_badge)
+
+	_goal_tracker_strip = GOAL_STRIP_SCRIPT.new() as PanelContainer
+	_goal_tracker_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_goal_tracker_strip.connect("open_board_requested", _on_open_quest_board)
+	_status_strip.add_child(_goal_tracker_strip)
 
 
 func _setup_build_drawer() -> void:
@@ -417,8 +504,8 @@ func _setup_build_drawer() -> void:
 	_build_cards_row.add_theme_constant_override("separation", 12)
 	scroll.add_child(_build_cards_row)
 
-	for bid in ["shop_cat_meal", "shop_grooming", "shop_grilled_fish", "decor_cat_tree"]:
-		var data: BuildingData = GameManager.building_catalog[bid] as BuildingData
+	for bid in ["producer_garden", "producer_supply_dock", "shop_cat_meal", "shop_grooming", "shop_grilled_fish", "decor_cat_tree"]:
+		var data: BuildingData = GameManager.building_catalog.get(bid) as BuildingData
 		if data != null:
 			_add_build_card(data, "res://assets/textures/buildings/%s.png" % bid)
 
@@ -554,9 +641,14 @@ func _connect_signals() -> void:
 	GameManager.toast_requested.connect(_show_toast)
 	GameManager.fever_updated.connect(_on_fever_updated)
 	GameManager.shop_level_changed.connect(_on_shop_level_changed)
+	GameManager.building_shortage_changed.connect(_on_building_shortage_changed)
 	MiniGameBridge.minigame_requested.connect(_on_minigame_requested)
 	MiniGameBridge.minigame_completed.connect(_on_minigame_completed)
 	PackLoader.pack_unlocked.connect(_on_pack_unlocked)
+	if TimeWeatherManager != null:
+		TimeWeatherManager.day_ended.connect(_on_day_ended)
+	if QuestManager != null:
+		QuestManager.mayor_rank_changed.connect(_on_mayor_rank_changed)
 
 
 func _on_build_drawer_toggle() -> void:
@@ -567,15 +659,73 @@ func _on_build_drawer_toggle() -> void:
 	_build_drawer.visible = not _build_drawer.visible
 
 
-func _on_roster_button_pressed() -> void:
+func _on_warehouse_button_pressed() -> void:
 	AudioManager.play_sfx("ui_click")
 	_build_drawer.visible = false
 	_cancel_build_mode()
 	_exit_edit_mode(false)
 	if _overlay_layer.get_child_count() > 0:
 		return
-	var panel: Control = ROSTER_PANEL_SCRIPT.new()
+	var panel: Control = WAREHOUSE_SCRIPT.new() as Control
 	_overlay_layer.add_child(panel)
+
+
+func _on_open_quest_board() -> void:
+	AudioManager.play_sfx("ui_click")
+	_build_drawer.visible = false
+	_cancel_build_mode()
+	_exit_edit_mode(false)
+	if _overlay_layer.get_child_count() > 0:
+		return
+	var panel: Control = QUEST_BOARD_SCRIPT.new() as Control
+	_overlay_layer.add_child(panel)
+
+
+func _on_roster_button_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
+	_build_drawer.visible = false
+	_cancel_build_mode()
+	_exit_edit_mode(false)
+	_open_roster_panel(false)
+
+
+func _open_roster_panel(allow_stack: bool = false) -> void:
+	if not allow_stack and _overlay_layer.get_child_count() > 0:
+		return
+	var panel: Control = ROSTER_PANEL_SCRIPT.new() as Control
+	_overlay_layer.add_child(panel)
+
+
+func _on_building_shortage_changed(building_id: String, shortage_text: String) -> void:
+	if not _building_nodes.has(building_id):
+		return
+	for b_node in _building_nodes[building_id]:
+		if is_instance_valid(b_node) and b_node.has_method("set_shortage_text"):
+			b_node.call("set_shortage_text", shortage_text)
+
+
+func _sync_all_shortage_badges() -> void:
+	for bid_key in _building_nodes.keys():
+		var bid: String = str(bid_key)
+		var txt: String = GameManager.get_building_shortage_text(bid)
+		_on_building_shortage_changed(bid, txt)
+
+
+func _on_day_ended(summary: Dictionary) -> void:
+	if QuestManager != null and TimeWeatherManager != null:
+		QuestManager.refresh_daily_orders_for_day(TimeWeatherManager.day_number)
+	SaveManager.save_game()
+	if MiniGameBridge.is_in_minigame:
+		return
+	if _overlay_layer != null and _overlay_layer.get_child_count() == 0:
+		var panel: Control = LEDGER_PANEL_SCRIPT.new() as Control
+		panel.call("setup", summary)
+		_overlay_layer.add_child(panel)
+
+
+func _on_mayor_rank_changed(new_level: int, title: String) -> void:
+	AudioManager.play_sfx("stage_sparkle", -1.0, 0.03)
+	GameManager.show_toast("恭喜晋升镇长 Lv.%d「%s」！" % [new_level, title])
 
 
 func _on_edit_toggle_pressed() -> void:
@@ -892,21 +1042,50 @@ func _check_and_show_offline_earnings(prev_saved_unix: int) -> void:
 
 
 func _interact_with_building(b_node: Node2D) -> void:
-	var b_data: BuildingData = b_node.data
-	if b_data.minigame_scene_path != "":
-		AudioManager.play_sfx("ui_click")
-		var ctx := MiniGameContext.new()
-		ctx.building_id = b_data.building_id
-		ctx.building_name = b_data.display_name
-		ctx.building_level = b_node.level
-		ctx.available_fish = EconomyManager.fish
-		var assigned: SpeciesData = ResidentManager.get_assigned_species(b_data.building_id)
-		if assigned != null:
-			ctx.assigned_staff_ids = [assigned.species_id]
-		MiniGameBridge.launch_minigame(ctx)
+	if b_node == null or not is_instance_valid(b_node):
 		return
-	AudioManager.play_sfx("cat_happy", -3.0, 0.08)
-	GameManager.show_toast("小猫们很喜欢「%s」~" % b_data.display_name)
+	AudioManager.play_sfx("ui_click")
+	var inspector: Control = INSPECTOR_SCRIPT.new() as Control
+	inspector.call("setup", b_node)
+	inspector.connect("enter_minigame_requested", _launch_building_minigame)
+	inspector.connect("harvest_requested", _on_inspector_harvest_requested)
+	inspector.connect("open_roster_requested", func() -> void:
+		_open_roster_panel(true)
+	)
+	_overlay_layer.add_child(inspector)
+
+
+func _launch_building_minigame(b_node: Node2D) -> void:
+	if b_node == null or not is_instance_valid(b_node):
+		return
+	var b_data: BuildingData = b_node.data
+	if b_data == null or b_data.minigame_scene_path == "":
+		return
+	var ctx := MiniGameContext.new()
+	ctx.building_id = b_data.building_id
+	ctx.building_name = b_data.display_name
+	ctx.building_level = b_node.level
+	ctx.available_fish = EconomyManager.fish
+	var assigned: SpeciesData = ResidentManager.get_assigned_species(b_data.building_id)
+	if assigned != null:
+		ctx.assigned_staff_ids = [assigned.species_id]
+	MiniGameBridge.launch_minigame(ctx)
+
+
+func _on_inspector_harvest_requested(b_node: Node2D) -> void:
+	if b_node == null or not is_instance_valid(b_node):
+		return
+	var b_data: BuildingData = b_node.data
+	if b_data == null:
+		return
+	var res: Dictionary = GameManager.harvest_producer(b_data.building_id)
+	if bool(res.get("ok", false)):
+		b_node.play_tap_bounce()
+		AudioManager.play_sfx("coin_earn", -1.0, 0.04)
+		SaveManager.save_game()
+	else:
+		AudioManager.play_sfx("cat_grumpy", -3.0, 0.05)
+	GameManager.show_toast(str(res.get("message", "")))
 
 
 func _on_minigame_requested(ctx: MiniGameContext) -> void:

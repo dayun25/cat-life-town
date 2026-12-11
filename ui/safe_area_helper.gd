@@ -99,13 +99,14 @@ static func apply_to_control(
 		)
 
 
-## 适用于主城顶部/底部浮动栏（支持动态多个底部控件同步响应窗口尺寸与比例变化）
+## 适用于主城顶部/底部浮动栏（支持动态多个顶部/底部控件同步响应窗口尺寸与比例变化）
 static func apply_to_town_hud(
 	top_bar: Control,
 	toast_label: Control,
 	bottom_bar: Control,
 	extra_bottom_controls: Array[Control] = [],
-	max_width: float = DEFAULT_HUD_MAX_W
+	max_width: float = DEFAULT_HUD_MAX_W,
+	extra_top_controls: Array[Control] = []
 ) -> void:
 	var anchor_ctrl: Control = top_bar if top_bar != null else (bottom_bar if bottom_bar != null else toast_label)
 	if anchor_ctrl == null or not is_instance_valid(anchor_ctrl):
@@ -114,16 +115,18 @@ static func apply_to_town_hud(
 	_record_base_offsets(top_bar)
 	_record_base_offsets(toast_label)
 	_record_base_offsets(bottom_bar)
+	for ctrl in extra_top_controls:
+		_record_base_offsets(ctrl)
 	for ctrl in extra_bottom_controls:
 		_record_base_offsets(ctrl)
 
-	_apply_town_hud_offsets(top_bar, toast_label, bottom_bar, extra_bottom_controls, max_width)
+	_apply_town_hud_offsets(top_bar, toast_label, bottom_bar, extra_bottom_controls, max_width, extra_top_controls)
 
 	var viewport: Viewport = anchor_ctrl.get_viewport()
 	if viewport != null and not anchor_ctrl.has_meta(_META_BOUND_VIEWPORT):
 		anchor_ctrl.set_meta(_META_BOUND_VIEWPORT, true)
 		viewport.size_changed.connect(func() -> void:
-			_apply_town_hud_offsets(top_bar, toast_label, bottom_bar, extra_bottom_controls, max_width)
+			_apply_town_hud_offsets(top_bar, toast_label, bottom_bar, extra_bottom_controls, max_width, extra_top_controls)
 		)
 
 
@@ -150,7 +153,8 @@ static func _apply_town_hud_offsets(
 	toast_label: Control,
 	bottom_bar: Control,
 	extra_bottom_controls: Array[Control],
-	max_width: float
+	max_width: float,
+	extra_top_controls: Array[Control] = []
 ) -> void:
 	var ref_ctrl: Control = top_bar if is_instance_valid(top_bar) else (bottom_bar if is_instance_valid(bottom_bar) else toast_label)
 	if ref_ctrl == null or not is_instance_valid(ref_ctrl):
@@ -162,15 +166,24 @@ static func _apply_town_hud_offsets(
 	var left_inset: float = float(insets["left"])
 	var right_inset: float = float(insets["right"])
 
-	if top_bar != null and is_instance_valid(top_bar):
-		var base: Array = top_bar.get_meta(_META_BASE_OFFSETS)
+	var top_list: Array[Control] = []
+	if top_bar != null:
+		top_list.append(top_bar)
+	for c in extra_top_controls:
+		if c != null:
+			top_list.append(c)
+
+	for ctrl in top_list:
+		if not is_instance_valid(ctrl):
+			continue
+		var base: Array = ctrl.get_meta(_META_BASE_OFFSETS)
 		var eff_l: float = float(base[0]) + left_inset
 		var eff_r: float = absf(float(base[2])) + right_inset
 		var extra_h: float = _compute_horizontal_center_pad(viewport, eff_l, eff_r, max_width)
-		top_bar.offset_left = eff_l + extra_h
-		top_bar.offset_top = float(base[1]) + top_inset
-		top_bar.offset_right = -(eff_r + extra_h)
-		top_bar.offset_bottom = float(base[3]) + top_inset
+		ctrl.offset_left = eff_l + extra_h
+		ctrl.offset_top = float(base[1]) + top_inset
+		ctrl.offset_right = -(eff_r + extra_h)
+		ctrl.offset_bottom = float(base[3]) + top_inset
 
 	if toast_label != null and is_instance_valid(toast_label):
 		var base: Array = toast_label.get_meta(_META_BASE_OFFSETS)

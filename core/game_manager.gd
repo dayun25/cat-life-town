@@ -16,6 +16,7 @@ var harvest_cooldowns: Dictionary = {} # building_id -> remaining cooldown secon
 
 var _passive_accum: float = 0.0
 var _coin_accum: float = 0.0
+var _building_coin_accum: Dictionary = {} # building_id -> fractional coin yield
 var _producer_accum: Dictionary = {} # item_id -> fractional yield
 var _shop_consume_accum: Dictionary = {} # building_id -> fractional consume
 const PASSIVE_TICK_SEC: float = 5.0
@@ -109,6 +110,8 @@ func move_building(building_id: String, old_cell: Vector2i, new_cell: Vector2i) 
 		var cell: Vector2i = entry.get("cell", Vector2i.ZERO) as Vector2i
 		if bid == building_id and cell == old_cell:
 			entry["cell"] = new_cell
+			if SynergyManager != null:
+				SynergyManager.recalculate(placed_buildings)
 			return true
 	return false
 
@@ -120,6 +123,8 @@ func remove_building(building_id: String, origin_cell: Vector2i) -> bool:
 		var cell: Vector2i = entry.get("cell", Vector2i.ZERO) as Vector2i
 		if bid == building_id and cell == origin_cell:
 			placed_buildings.remove_at(i)
+			if SynergyManager != null:
+				SynergyManager.recalculate(placed_buildings)
 			return true
 	return false
 
@@ -135,8 +140,10 @@ func calculate_offline_earnings(elapsed_sec: int) -> Dictionary:
 		var data: BuildingData = building_catalog[bid] as BuildingData
 		if data == null:
 			continue
+		var cell: Vector2i = entry.get("cell", Vector2i.ZERO) as Vector2i
 		var staff_mult: float = ResidentManager.get_shop_talent_multiplier(bid)
-		total_coins += (data.coins_per_minute / 60.0) * float(clamped_sec) * staff_mult * OFFLINE_EFFICIENCY
+		var synergy_mult: float = SynergyManager.get_multiplier_for(bid, cell) if SynergyManager != null else 1.0
+		total_coins += (data.coins_per_minute / 60.0) * float(clamped_sec) * staff_mult * synergy_mult * OFFLINE_EFFICIENCY
 		total_fish += (data.fish_per_minute / 60.0) * float(clamped_sec) * staff_mult * OFFLINE_EFFICIENCY
 	return {
 		"coins": int(round(total_coins)),
@@ -237,7 +244,7 @@ func _accumulate_and_add_item(item_id: String, delta_amount: float) -> int:
 
 
 func _apply_passive_income() -> void:
-	var total_coins: float = 0.0
+	var whole_total_coins: int = 0
 	var tick_min: float = PASSIVE_TICK_SEC / 60.0
 	for entry in placed_buildings:
 		var bid: String = str(entry.get("building_id", ""))
@@ -246,16 +253,20 @@ func _apply_passive_income() -> void:
 		var data: BuildingData = building_catalog[bid] as BuildingData
 		if data == null:
 			continue
+		var cell: Vector2i = entry.get("cell", Vector2i.ZERO) as Vector2i
 		var lv: int = maxi(1, int(entry.get("level", get_shop_level(bid))))
-		var lv_mult: float = 1.0 + 0.15 * float(lv - 1)
+		var lv_mult: float = 1.0 + 0.25 * float(lv - 1)
 		var fever_mult: float = 2.0 if fever_timers.has(bid) else 1.0
 		var staff_mult: float = ResidentManager.get_shop_talent_multiplier(bid)
-		var mult: float = fever_mult * staff_mult
+		var synergy_mult: float = SynergyManager.get_multiplier_for(bid, cell) if SynergyManager != null else 1.0
+		var time_weather_mult: float = TimeWeatherManager.get_income_multiplier(bid) if TimeWeatherManager != null else 1.0
+		var mult: float = fever_mult * staff_mult * synergy_mult * time_weather_mult
+		var added_fish: int = 0
 
 		# 1. 上游产区自动生产原料进入 InventoryManager（fish_common 自动同步 EconomyManager.fish）
 		if bid == "producer_pier":
 			var fish_rate: float = data.fish_per_minute if data.fish_per_minute > 0.0 else 2.0
-			_accumulate_and_add_item("fish_common", fish_rate * tick_min * mult * lv_mult)
+			added_fish += _accumulate_and_add_item("fish_common", fish_rate * tick_min * mult * lv_mult)
 			if lv >= 2:
 				_accumulate_and_add_item("salmon", 0.4 * tick_min * mult)
 				if randf() < 0.05 * mult:
@@ -281,7 +292,7 @@ func _apply_passive_income() -> void:
 			if "dog_park" in unlocked_districts:
 				_accumulate_and_add_item("bone_prime", 1.0 * tick_min * mult * lv_mult)
 		elif data.fish_per_minute > 0.0:
-			_accumulate_and_add_item("fish_common", data.fish_per_minute * tick_min * mult)
+			added_fish += _accumulate_and_add_item("fish_common", data.fish_per_minute * tick_min * mult)
 
 		# 2. 餐饮店铺自动耗料与柔性缺货（库存足 100%，缺货降为 35% 并提示，绝不卡死）
 		var revenue_mult: float = 1.0
@@ -304,10 +315,14 @@ func _apply_passive_income() -> void:
 			else:
 				_set_building_shortage(bid, "")
 
-		total_coins += (data.coins_per_minute / 60.0) * PASSIVE_TICK_SEC * mult * revenue_mult
+		var b_coins: float = (data.coins_per_minute / 60.0) * PASSIVE_TICK_SEC * lv_mult * mult * revenue_mult
+		var b_acc: float = float(_building_coin_accum.get(bid, 0.0)) + b_coins
+		var whole_b_coins: int = int(floor(b_acc))
+		_building_coin_accum[bid] = b_acc - float(whole_b_coins)
+		whole_total_coins += whole_b_coins
 
-	_coin_accum += total_coins
-	if _coin_accum >= 1.0:
-		var whole_coins: int = int(floor(_coin_accum))
-		_coin_accum -= float(whole_coins)
-		EconomyManager.add_coins(whole_coins)
+		if TimeWeatherManager != null and (whole_b_coins > 0 or added_fish > 0):
+			TimeWeatherManager.record_daily_income(bid, whole_b_coins, added_fish)
+
+	if whole_total_coins > 0:
+		EconomyManager.add_coins(whole_total_coins)

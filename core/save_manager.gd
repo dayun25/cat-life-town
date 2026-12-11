@@ -36,6 +36,8 @@ func save_game() -> bool:
 		"buildings": buildings_data,
 		"shop_levels": GameManager.shop_levels.duplicate(),
 		"unlocked_districts": GameManager.unlocked_districts.duplicate(),
+		"time_weather": TimeWeatherManager.to_dict() if TimeWeatherManager != null else {},
+		"quests": QuestManager.to_dict() if QuestManager != null else {},
 		"last_saved_unix": int(Time.get_unix_time_from_system()),
 	}
 
@@ -65,6 +67,9 @@ func load_game() -> Dictionary:
 func apply_loaded_data(data: Dictionary) -> bool:
 	if data.is_empty():
 		return false
+	if QuestManager != null:
+		QuestManager.set_loading_state(true)
+
 	EconomyManager.coins = int(data.get("coins", 300))
 	EconomyManager.fish = int(data.get("fish", 12))
 	EconomyManager.fame = int(data.get("fame", 10))
@@ -104,6 +109,16 @@ func apply_loaded_data(data: Dictionary) -> bool:
 	GameManager.unlocked_districts.clear()
 	for d in saved_districts:
 		GameManager.unlocked_districts.append(str(d))
+
+	if TimeWeatherManager != null:
+		var raw_tw: Variant = data.get("time_weather", {})
+		if typeof(raw_tw) == TYPE_DICTIONARY and not (raw_tw as Dictionary).is_empty():
+			TimeWeatherManager.apply_dict(raw_tw as Dictionary)
+
+	if QuestManager != null:
+		var raw_quests: Variant = data.get("quests", {})
+		var q_dict: Dictionary = raw_quests as Dictionary if typeof(raw_quests) == TYPE_DICTIONARY else {}
+		QuestManager.apply_dict(q_dict)
 
 	return true
 

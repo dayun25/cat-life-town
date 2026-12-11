@@ -22,6 +22,8 @@ func finish_minigame(result: MiniGameResult) -> void:
 			EconomyManager.add_fish(result.fish_earned)
 		if result.coins_earned > 0:
 			EconomyManager.add_coins(result.coins_earned)
+		if TimeWeatherManager != null and (result.coins_earned > 0 or result.fish_earned > 0):
+			TimeWeatherManager.record_daily_income(result.building_id, result.coins_earned, result.fish_earned)
 		if result.stars > 0:
 			EconomyManager.add_fame(result.stars * 5)
 		if result.rescued_species_id != "":
