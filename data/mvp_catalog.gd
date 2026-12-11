@@ -1,0 +1,76 @@
+class_name MvpCatalog
+extends RefCounted
+
+## MVP 初始建筑与猫咪物种目录（代码化配置，便于后期无痛迁移到 .tres 或 packs/ 扩展包）
+
+static func get_all_species() -> Dictionary:
+	var result: Dictionary = {}
+	result["cat_orange"] = _make_species("cat_orange", "大橘", Color("#F2A65A"), Color("#FFF4E0"), Color("#D47A2A"), ["chicken", "fish"], [], 1.0, "shop_grilled_fish", 0.15)
+	result["cat_ragdoll"] = _make_species("cat_ragdoll", "布偶", Color("#F5EFE6"), Color("#8C7362"), Color("#6B9AC4"), ["salmon", "egg_yolk"], ["carrot"], 0.9, "shop_cat_meal", 0.20)
+	result["cat_calico"] = _make_species("cat_calico", "三花", Color("#FFF8F0"), Color("#E6914B"), Color("#4A3B32"), ["catnip", "fish"], [], 1.1, "producer_pier", 0.20)
+	result["cat_tuxedo"] = _make_species("cat_tuxedo", "奶牛猫", Color("#3E3A37"), Color("#FFFDF8"), Color("#E89B9B"), ["freeze_dried", "fish"], [], 0.95, "shop_grilled_fish", 0.10)
+	result["cat_bsh"] = _make_species("cat_bsh", "英短蓝猫", Color("#8E9AA8"), Color("#C5CED8"), Color("#E2B15B"), ["duck", "pumpkin"], [], 1.3, "shop_grooming", 0.20)
+	result["cat_ash"] = _make_species("cat_ash", "美短虎斑", Color("#B9B4AC"), Color("#5B5854"), Color("#7FA67A"), ["fish"], ["carrot"], 1.0, "shop_grilled_fish", 0.15)
+	return result
+
+
+static func get_all_buildings() -> Dictionary:
+	var result: Dictionary = {}
+	result["producer_pier"] = _make_building(
+		"producer_pier", "钓鱼码头", "producer", Vector2i(2, 2), 0,
+		0.0, 2.0, Color("#C9976B"), Color("#7EC8E3"), ""
+	)
+	result["shop_cat_meal"] = _make_building(
+		"shop_cat_meal", "鲜食猫饭馆", "shop", Vector2i(2, 2), 100,
+		12.0, 0.0, Color("#F3DFC1"), Color("#D97A54"), "res://minigames/common/shop_stub_minigame.tscn"
+	)
+	result["shop_grooming"] = _make_building(
+		"shop_grooming", "蓬松洗护屋", "shop", Vector2i(2, 2), 150,
+		8.0, 0.0, Color("#E9F4F2"), Color("#89C9B8"), "res://minigames/common/shop_stub_minigame.tscn"
+	)
+	result["shop_grilled_fish"] = _make_building(
+		"shop_grilled_fish", "炙烤小鱼干摊", "shop", Vector2i(2, 2), 200,
+		15.0, 0.0, Color("#F6DEC6"), Color("#E06D53"), "res://minigames/common/shop_stub_minigame.tscn"
+	)
+	result["decor_cat_tree"] = _make_building(
+		"decor_cat_tree", "猫爬架广场", "decor", Vector2i(1, 1), 80,
+		4.0, 0.0, Color("#D8B88C"), Color("#9ED8BE"), ""
+	)
+	return result
+
+
+static func _make_species(
+	id: String, name_cn: String, c1: Color, c2: Color, c3: Color,
+	favs: Array[String], dislikes: Array[String], patience: float,
+	talent_shop: String, bonus: float
+) -> SpeciesData:
+	var s := SpeciesData.new()
+	s.species_id = id
+	s.display_name = name_cn
+	s.primary_color = c1
+	s.secondary_color = c2
+	s.accent_color = c3
+	s.favorite_tags = favs
+	s.disliked_tags = dislikes
+	s.patience_multiplier = patience
+	s.talent_shop_id = talent_shop
+	s.talent_bonus = bonus
+	return s
+
+
+static func _make_building(
+	id: String, name_cn: String, cat: String, size: Vector2i, cost: int,
+	cpm: float, fpm: float, base_c: Color, roof_c: Color, mg_path: String
+) -> BuildingData:
+	var b := BuildingData.new()
+	b.building_id = id
+	b.display_name = name_cn
+	b.category = cat
+	b.footprint = size
+	b.build_cost = cost
+	b.coins_per_minute = cpm
+	b.fish_per_minute = fpm
+	b.base_color = base_c
+	b.roof_color = roof_c
+	b.minigame_scene_path = mg_path
+	return b

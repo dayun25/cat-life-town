@@ -1,0 +1,31 @@
+extends Node
+
+signal minigame_requested(context: MiniGameContext)
+signal minigame_completed(result: MiniGameResult)
+
+var is_in_minigame: bool = false
+
+
+func launch_minigame(context: MiniGameContext) -> void:
+	if is_in_minigame:
+		return
+	is_in_minigame = true
+	minigame_requested.emit(context)
+
+
+func finish_minigame(result: MiniGameResult) -> void:
+	is_in_minigame = false
+	if result.completed:
+		if result.fish_used > 0:
+			EconomyManager.spend_fish(result.fish_used)
+		if result.coins_earned > 0:
+			EconomyManager.add_coins(result.coins_earned)
+		if result.stars > 0:
+			EconomyManager.add_fame(result.stars * 5)
+		if result.rescued_species_id != "":
+			var new_cat := ResidentManager.add_resident_by_id(result.rescued_species_id)
+			if new_cat != null:
+				GameManager.show_toast("救助成功！新居民「%s」入住猫咪小镇啦！" % new_cat.display_name)
+		if result.fever_duration_sec > 0.0:
+			GameManager.activate_fever(result.building_id, result.fever_duration_sec)
+	minigame_completed.emit(result)
