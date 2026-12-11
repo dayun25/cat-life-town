@@ -51,6 +51,11 @@ func _ready() -> void:
 	_glaze_btn.pressed.connect(_on_glaze_pressed)
 	_cool_btn.pressed.connect(_on_cool_pressed)
 
+	StorybookUI.style_cta_button(_back_btn, "wood", 16)
+	StorybookUI.style_cta_button(_fan_btn, "coral", 20)
+	StorybookUI.style_cta_button(_glaze_btn, "gold", 16)
+	StorybookUI.style_cta_button(_cool_btn, "mint", 16)
+
 
 func start_with_context(ctx: MiniGameContext) -> void:
 	_context = ctx

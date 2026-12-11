@@ -87,6 +87,12 @@ func _ready() -> void:
 	$RootVBox/MainRow/ShelfPanel/ShelfVBox/SideRow/CarrotBtn.pressed.connect(func(): _add_bowl_item("carrot", "胡萝卜"))
 
 	_apply_food_button_icons()
+	StorybookUI.style_cta_button(_back_btn, "wood", 16)
+	StorybookUI.style_cta_button(_clear_btn, "cream", 18)
+	StorybookUI.style_cta_button(_serve_btn, "coral", 20)
+	_serve_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_bell_serve.png", 44)
+	StorybookUI.style_cta_button(_squeeze_btn, "gold", 16)
+	StorybookUI.style_cta_button($RootVBox/MainRow/ShelfPanel/ShelfVBox/TopRow/CatnipBtn, "mint", 16)
 
 	$RootVBox/MainRow/ShelfPanel/ShelfVBox/TopRow/FreezeBtn.pressed.connect(func(): _add_bowl_item("freeze_dried", "冻干碎"))
 	$RootVBox/MainRow/ShelfPanel/ShelfVBox/TopRow/CatnipBtn.pressed.connect(func(): _add_bowl_item("catnip", "猫薄荷"))

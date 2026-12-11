@@ -32,6 +32,10 @@ const CORE_BUILDING_IDS: Array[String] = [
 @onready var _minigame_layer: CanvasLayer = $MinigameLayer
 
 var _overlay_layer: CanvasLayer
+var _coin_val_label: Label
+var _fish_val_label: Label
+var _fame_val_label: Label
+var _resident_val_label: Label
 var _astar := AStarGrid2D.new()
 var _road_list: Array[Vector2i] = []
 var _occupied_cells: Dictionary = {} # Vector2i -> building_node
@@ -70,8 +74,11 @@ func _ready() -> void:
 	_overlay_layer.layer = 8
 	add_child(_overlay_layer)
 
-	# 稍微增加底部栏高度，给「猫咪图鉴」「编辑建筑」「修断桥」「取消」留足触控空间
-	_bottom_bar.offset_top = -284.0
+	# 稍微增加底部栏高度，给带缩略图的 2 列建造网格与功能按钮留足触控空间
+	_bottom_bar.offset_top = -296.0
+	_bottom_bar.add_theme_stylebox_override("panel", StorybookUI.make_panel_box(Color("#FFF6E4", 0.96), StorybookUI.COL_INK, 3, 26, 16.0, 14.0, 6))
+	$HUD/TopBar.add_theme_stylebox_override("panel", StorybookUI.make_panel_box(Color("#FFF8EC", 0.95), StorybookUI.COL_INK, 3, 24, 14.0, 10.0, 5))
+	_style_toast_banner()
 	SafeAreaHelper.apply_to_town_hud($HUD/TopBar, $HUD/ToastLabel, $HUD/BottomBar)
 	_setup_astar()
 	_setup_hud_buttons()
@@ -208,14 +215,76 @@ func _spawn_ambient_props() -> void:
 			_ysort_objects.add_child(bench)
 
 
+func _style_toast_banner() -> void:
+	var sb := StorybookUI.make_panel_box(Color("#FFF8EC", 0.96), StorybookUI.COL_INK, 3, 20, 20.0, 10.0, 4)
+	_toast_label.add_theme_stylebox_override("normal", sb)
+	_toast_label.add_theme_color_override("font_color", StorybookUI.COL_INK)
+	_toast_label.add_theme_constant_override("outline_size", 0)
+	_toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+
+func _make_resource_pill(icon_path: String, bg_color: Color) -> Label:
+	var pill := PanelContainer.new()
+	pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pill.add_theme_stylebox_override("panel", StorybookUI.make_panel_box(bg_color, StorybookUI.COL_INK, 2, 16, 10.0, 6.0, 2))
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 6)
+	pill.add_child(row)
+
+	var icon_tex := StorybookUI.load_icon(icon_path, 36)
+	if icon_tex != null:
+		var icon_rect := TextureRect.new()
+		icon_rect.texture = icon_tex
+		icon_rect.custom_minimum_size = Vector2(36, 36)
+		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		row.add_child(icon_rect)
+
+	var val_lbl := Label.new()
+	val_lbl.text = "0"
+	val_lbl.add_theme_color_override("font_color", StorybookUI.COL_INK)
+	val_lbl.add_theme_font_size_override("font_size", 24)
+	val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(val_lbl)
+
+	_top_hbox.add_child(pill)
+	return val_lbl
+
+
 func _setup_hud_buttons() -> void:
+	# 顶部栏升级为 4 枚暖绘本风图标资源胶囊 + 音乐开关
+	_resource_label.visible = false
+	_coin_val_label = _make_resource_pill("res://assets/textures/ui/icon_coin_fish.png", Color("#FFF1CF"))
+	_fish_val_label = _make_resource_pill("res://assets/textures/ui/icon_fresh_fish.png", Color("#E4F5FA"))
+	_fame_val_label = _make_resource_pill("res://assets/textures/ui/icon_fame_star.png", Color("#FDF0DC"))
+	_resident_val_label = _make_resource_pill("res://assets/textures/ui/icon_cat_paw.png", Color("#FCEAEF"))
+
+	var audio_btn := Button.new()
+	audio_btn.custom_minimum_size = Vector2(124, 64)
+	audio_btn.add_theme_font_size_override("font_size", 21)
+	audio_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_sound_on.png", 34)
+	audio_btn.text = "开"
+	StorybookUI.style_cta_button(audio_btn, "gold", 16)
+	audio_btn.pressed.connect(func() -> void:
+		var enabled: bool = AudioManager.toggle_mute()
+		audio_btn.text = "开" if enabled else "关"
+		StorybookUI.style_cta_button(audio_btn, "gold" if enabled else "cream", 16)
+		if enabled:
+			AudioManager.play_sfx("ui_click")
+	)
+	_top_hbox.add_child(audio_btn)
+
+	# 底部建造 2 列网格按钮（自带每座建筑的手绘缩略图！）
 	for bid in ["shop_cat_meal", "shop_grooming", "shop_grilled_fish", "decor_cat_tree"]:
 		var data: BuildingData = GameManager.building_catalog[bid] as BuildingData
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 74)
-		btn.add_theme_font_size_override("font_size", 24)
-		btn.text = "建 %s (%d)" % [data.display_name, data.build_cost]
+		btn.custom_minimum_size = Vector2(0, 78)
+		btn.add_theme_font_size_override("font_size", 22)
+		btn.icon = StorybookUI.load_icon("res://assets/textures/buildings/%s.png" % bid, 48)
+		btn.text = "%s (%d)" % [data.display_name, data.build_cost]
+		StorybookUI.style_cta_button(btn, "cream", 18)
 		btn.pressed.connect(func() -> void:
 			AudioManager.play_sfx("ui_click")
 			_exit_edit_mode(false)
@@ -224,7 +293,7 @@ func _setup_hud_buttons() -> void:
 		)
 		_build_grid.add_child(btn)
 
-	# 底部功能行：猫咪图鉴 / 编辑建筑 / 修断桥(狗狗区) / 取消
+	# 底部功能行：图鉴 / 编辑 / 狗区断桥 / 取消（配全套手绘 UI 图标）
 	var action_row := HBoxContainer.new()
 	action_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	action_row.add_theme_constant_override("separation", 10)
@@ -232,52 +301,46 @@ func _setup_hud_buttons() -> void:
 
 	var roster_btn := Button.new()
 	roster_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	roster_btn.custom_minimum_size = Vector2(0, 64)
+	roster_btn.custom_minimum_size = Vector2(0, 66)
 	roster_btn.add_theme_font_size_override("font_size", 21)
-	roster_btn.text = "猫咪图鉴"
+	roster_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_cat_paw.png", 34)
+	roster_btn.text = "图鉴"
+	StorybookUI.style_cta_button(roster_btn, "gold", 16)
 	roster_btn.pressed.connect(_on_roster_button_pressed)
 	action_row.add_child(roster_btn)
 
 	_edit_toggle_btn = Button.new()
 	_edit_toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_edit_toggle_btn.custom_minimum_size = Vector2(0, 64)
+	_edit_toggle_btn.custom_minimum_size = Vector2(0, 66)
 	_edit_toggle_btn.add_theme_font_size_override("font_size", 21)
-	_edit_toggle_btn.text = "编辑建筑"
+	_edit_toggle_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_hammer_build.png", 34)
+	_edit_toggle_btn.text = "编辑"
+	StorybookUI.style_cta_button(_edit_toggle_btn, "wood", 16)
 	_edit_toggle_btn.pressed.connect(_on_edit_toggle_pressed)
 	action_row.add_child(_edit_toggle_btn)
 
 	_bridge_hud_btn = Button.new()
 	_bridge_hud_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_bridge_hud_btn.custom_minimum_size = Vector2(0, 64)
-	_bridge_hud_btn.add_theme_font_size_override("font_size", 20)
-	_bridge_hud_btn.text = "修断桥(狗区)"
+	_bridge_hud_btn.custom_minimum_size = Vector2(0, 66)
+	_bridge_hud_btn.add_theme_font_size_override("font_size", 21)
+	_bridge_hud_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_bridge_dog.png", 34)
+	_bridge_hud_btn.text = "狗区"
+	StorybookUI.style_cta_button(_bridge_hud_btn, "mint", 16)
 	_bridge_hud_btn.pressed.connect(_on_bridge_hud_btn_pressed)
 	action_row.add_child(_bridge_hud_btn)
 
 	var cancel_btn := Button.new()
 	cancel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cancel_btn.custom_minimum_size = Vector2(0, 64)
+	cancel_btn.custom_minimum_size = Vector2(0, 66)
 	cancel_btn.add_theme_font_size_override("font_size", 21)
 	cancel_btn.text = "取消"
+	StorybookUI.style_cta_button(cancel_btn, "cream", 16)
 	cancel_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("ui_click")
 		_cancel_build_mode()
 		_exit_edit_mode(false)
 	)
 	action_row.add_child(cancel_btn)
-
-	# 顶部栏快捷音频开关，方便随时试听或静音
-	var audio_btn := Button.new()
-	audio_btn.custom_minimum_size = Vector2(146, 68)
-	audio_btn.add_theme_font_size_override("font_size", 24)
-	audio_btn.text = "声音: 开"
-	audio_btn.pressed.connect(func() -> void:
-		var enabled: bool = AudioManager.toggle_mute()
-		audio_btn.text = "声音: 开" if enabled else "声音: 关"
-		if enabled:
-			AudioManager.play_sfx("ui_click")
-	)
-	_top_hbox.add_child(audio_btn)
 
 
 func _setup_edit_action_bar() -> void:
@@ -325,6 +388,7 @@ func _setup_edit_action_bar() -> void:
 	_edit_move_btn.custom_minimum_size = Vector2(0, 56)
 	_edit_move_btn.add_theme_font_size_override("font_size", 22)
 	_edit_move_btn.text = "移动建筑"
+	StorybookUI.style_cta_button(_edit_move_btn, "mint", 15)
 	_edit_move_btn.pressed.connect(_on_move_selected_pressed)
 	btn_row.add_child(_edit_move_btn)
 
@@ -333,6 +397,7 @@ func _setup_edit_action_bar() -> void:
 	_edit_demolish_btn.custom_minimum_size = Vector2(0, 56)
 	_edit_demolish_btn.add_theme_font_size_override("font_size", 22)
 	_edit_demolish_btn.text = "拆除返还50%"
+	StorybookUI.style_cta_button(_edit_demolish_btn, "danger", 15)
 	_edit_demolish_btn.pressed.connect(_on_demolish_selected_pressed)
 	btn_row.add_child(_edit_demolish_btn)
 
@@ -808,7 +873,15 @@ func _cancel_build_mode() -> void:
 
 
 func _refresh_resource_hud(coins: int, fish: int, fame: int) -> void:
-	_resource_label.text = "小鱼干: %d   |   鲜鱼: %d\n繁荣度: %d   |   动物居民: %d" % [
+	if _coin_val_label != null:
+		_coin_val_label.text = str(coins)
+	if _fish_val_label != null:
+		_fish_val_label.text = str(fish)
+	if _fame_val_label != null:
+		_fame_val_label.text = str(fame)
+	if _resident_val_label != null:
+		_resident_val_label.text = str(ResidentManager.residents.size())
+	_resource_label.text = "小鱼干: %d | 鲜鱼: %d | 繁荣度: %d | 居民: %d" % [
 		coins, fish, fame, ResidentManager.residents.size()
 	]
 
@@ -872,9 +945,9 @@ func _update_bridge_visual() -> void:
 func _refresh_pack_hud_controls() -> void:
 	var dog_unlocked: bool = PackLoader.is_district_unlocked("dog_park")
 	if _bridge_hud_btn != null:
-		_bridge_hud_btn.text = "汪汪区 ✓" if dog_unlocked else "修断桥(狗区)"
+		_bridge_hud_btn.text = "狗区 ✓" if dog_unlocked else "修断桥"
 
-	# 动态注入已解锁扩展包的建筑按钮到竖屏 2 列建造网格（零硬编码）
+	# 动态注入已解锁扩展包的建筑按钮到竖屏 2 列建造网格（自动带建筑缩略图）
 	var added_any := false
 	for b_data in PackLoader.get_unlocked_pack_buildings():
 		if _pack_build_buttons.has(b_data.building_id):
@@ -882,9 +955,13 @@ func _refresh_pack_hud_controls() -> void:
 		var bid: String = b_data.building_id
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 74)
-		btn.add_theme_font_size_override("font_size", 22)
-		btn.text = "建 %s (%d)" % [b_data.display_name, b_data.build_cost]
+		btn.custom_minimum_size = Vector2(0, 78)
+		btn.add_theme_font_size_override("font_size", 21)
+		var pack_tex_path: String = PackLoader.get_texture_path(bid)
+		if pack_tex_path != "":
+			btn.icon = StorybookUI.load_icon(pack_tex_path, 48)
+		btn.text = "%s (%d)" % [b_data.display_name, b_data.build_cost]
+		StorybookUI.style_cta_button(btn, "cream", 18)
 		btn.pressed.connect(func() -> void:
 			AudioManager.play_sfx("ui_click")
 			_exit_edit_mode(false)
@@ -896,10 +973,10 @@ func _refresh_pack_hud_controls() -> void:
 		added_any = true
 
 	if added_any:
-		_bottom_bar.offset_top = -368.0
+		_bottom_bar.offset_top = -384.0
 		if _edit_action_bar != null:
-			_edit_action_bar.offset_top = -502.0
-			_edit_action_bar.offset_bottom = -382.0
+			_edit_action_bar.offset_top = -514.0
+			_edit_action_bar.offset_bottom = -394.0
 
 
 func _on_bridge_hud_btn_pressed() -> void:
@@ -969,7 +1046,9 @@ func _open_bridge_repair_popup() -> void:
 	confirm_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	confirm_btn.custom_minimum_size = Vector2(0, 74)
 	confirm_btn.add_theme_font_size_override("font_size", 23)
-	confirm_btn.text = "确认修桥 (%d 小鱼干)" % cost
+	confirm_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_bridge_dog.png", 36)
+	confirm_btn.text = "确认修桥 (%d)" % cost
+	StorybookUI.style_cta_button(confirm_btn, "coral", 18)
 	confirm_btn.pressed.connect(_on_confirm_repair_bridge)
 	btn_row.add_child(confirm_btn)
 
@@ -978,6 +1057,7 @@ func _open_bridge_repair_popup() -> void:
 	close_btn.custom_minimum_size = Vector2(0, 74)
 	close_btn.add_theme_font_size_override("font_size", 23)
 	close_btn.text = "稍后再说"
+	StorybookUI.style_cta_button(close_btn, "cream", 18)
 	close_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("ui_click")
 		if _bridge_popup != null:

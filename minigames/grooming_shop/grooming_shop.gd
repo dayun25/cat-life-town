@@ -28,6 +28,13 @@ func _ready() -> void:
 	$RootVBox/BottomStack/AccessoryRow/FlowerBtn.pressed.connect(func(): _pick_accessory("flower", "小花瓣"))
 	_adopt_btn.pressed.connect(_on_adopt_confirmed)
 
+	StorybookUI.style_cta_button(_back_btn, "wood", 16)
+	StorybookUI.style_cta_button($RootVBox/BottomStack/AccessoryRow/BowBtn, "coral", 18)
+	StorybookUI.style_cta_button($RootVBox/BottomStack/AccessoryRow/BellBtn, "gold", 18)
+	StorybookUI.style_cta_button($RootVBox/BottomStack/AccessoryRow/FlowerBtn, "mint", 18)
+	StorybookUI.style_cta_button(_adopt_btn, "mint", 20)
+	_adopt_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_cat_paw.png", 42)
+
 
 func start_with_context(ctx: MiniGameContext) -> void:
 	_context = ctx

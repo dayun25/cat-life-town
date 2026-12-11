@@ -53,6 +53,14 @@ func _ready() -> void:
 	_put_fish_btn.pressed.connect(_on_quick_put_fish)
 	_season_btn.pressed.connect(_on_season_ready_fish)
 
+	StorybookUI.style_cta_button(_back_btn, "wood", 16)
+	StorybookUI.style_cta_button(_upgrade_btn, "gold", 16)
+	StorybookUI.style_cta_button(_mischief_btn, "danger", 18)
+	_mischief_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_bell_serve.png", 42)
+	StorybookUI.style_cta_button(_put_fish_btn, "coral", 18)
+	_put_fish_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_fresh_fish.png", 40)
+	StorybookUI.style_cta_button(_season_btn, "mint", 18)
+
 	if ResourceLoader.exists("res://assets/textures/food/fish_grilled_gold.png"):
 		_fish_icon = load("res://assets/textures/food/fish_grilled_gold.png") as Texture2D
 
