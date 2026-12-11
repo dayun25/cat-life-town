@@ -1,0 +1,23 @@
+# Godot 4 忽略规则
+.godot/
+*.tmp
+*.bak
+*.log
+.mono/
+data_*/
+mono_crash.*.json
+
+# 导出与签名密钥（切勿提交私钥）
+export_presets.cfg
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+build/
+dist/
+
+# 系统与编辑器缓存
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
