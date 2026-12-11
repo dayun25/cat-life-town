@@ -2,7 +2,8 @@ extends Node2D
 
 ## 2.5D 暖绘本风等距地面层（含 14×14 可建造主城 + 四周无缝田园远景：北西林间草坡与木栅栏、东侧溪流与汪汪区远岸、南侧运河睡莲与对岸草坪）
 const MAP_SIZE: int = 14
-const SCENIC_PAD: int = 9
+const SCENIC_PAD: int = 16
+const COLOR_BACKDROP := Color("#C2DCAA")
 
 var road_cells: Dictionary = {}
 var water_cells: Dictionary = {}
@@ -101,9 +102,9 @@ func _is_scenic_road(x: int, y: int) -> bool:
 
 
 func _draw() -> void:
-	# 1. 最底层柔和暖阳田园底色（确保任何极端长宽比/缩放都不会出现死白或断层）
+	# 1. 最底层柔和暖阳田园底色（与远景外圈柔化草坪同色，彻底消除任何边界断层）
 	var bg_center := IsoGrid.grid_to_world(Vector2i(MAP_SIZE / 2, MAP_SIZE / 2))
-	draw_rect(Rect2(bg_center - Vector2(3600, 3600), Vector2(7200, 7200)), Color("#C7DFAF"), true)
+	draw_rect(Rect2(bg_center - Vector2(5600, 5600), Vector2(11200, 11200)), COLOR_BACKDROP, true)
 
 	# 2. 按等距顺序绘制扩展远景 + 14×14 核心小镇地砖
 	for x in range(-SCENIC_PAD, MAP_SIZE + SCENIC_PAD + 1):
@@ -204,7 +205,24 @@ func _draw_road_tile(x: int, y: int, _center: Vector2, pts: PackedVector2Array, 
 			draw_line(pts[2], pts[3], COLOR_CURB, 4.0, true)
 
 
+func _outer_fade_factor(x: int, y: int) -> float:
+	# 计算距离 14×14 核心小镇的曼哈顿/切比雪夫外扩距离，越往远景越柔和融入底色（0 = 近景清晰，1 = 完全融入雾气草地）
+	var dx: int = 0
+	if x < 0:
+		dx = -x
+	elif x >= MAP_SIZE:
+		dx = x - (MAP_SIZE - 1)
+	var dy: int = 0
+	if y < 0:
+		dy = -y
+	elif y >= MAP_SIZE:
+		dy = y - (MAP_SIZE - 1)
+	var dist := float(maxi(dx, dy))
+	return clampf((dist - 5.0) / 8.0, 0.0, 1.0)
+
+
 func _draw_grass_tile(x: int, y: int, center: Vector2, pts: PackedVector2Array, inside: bool) -> void:
+	var fade := 0.0 if inside else _outer_fade_factor(x, y)
 	var g_col: Color
 	if inside:
 		g_col = COLOR_GRASS_A if (x + y) % 2 == 0 else COLOR_GRASS_B
@@ -214,33 +232,41 @@ func _draw_grass_tile(x: int, y: int, center: Vector2, pts: PackedVector2Array, 
 	else:
 		g_col = COLOR_OUTER_GRASS_A if (x + y) % 2 == 0 else COLOR_OUTER_GRASS_B
 
+	if fade > 0.0:
+		g_col = g_col.lerp(COLOR_BACKDROP, fade)
+
 	draw_colored_polygon(pts, g_col)
 	if inside:
 		draw_polyline(pts + PackedVector2Array([pts[0]]), COLOR_OUTLINE, 1.0, true)
 
 	# 南侧对岸草坪边缘柔和石块/青苔滚边
 	if y == MAP_SIZE + 1:
-		draw_line(pts[3], pts[0], Color("#8BAE6E", 0.55), 3.0, true)
-		draw_line(pts[0], pts[1], Color("#8BAE6E", 0.55), 3.0, true)
+		draw_line(pts[3], pts[0], Color("#8BAE6E", 0.55 * (1.0 - fade)), 3.0, true)
+		draw_line(pts[0], pts[1], Color("#8BAE6E", 0.55 * (1.0 - fade)), 3.0, true)
 
-	# 手绘草簇与暖色野花点缀（内外都有，远景稍密集更有田园生机）
+	# 手绘草簇与暖色野花点缀（随远景距离自然淡出，消除格子切割感）
+	var detail_alpha := 1.0 - fade * 0.85
+	if detail_alpha <= 0.12:
+		return
 	var h := _cell_hash(x, y, 7)
 	var tuft_mod := 3 if inside else 2
 	if h % tuft_mod == 0:
 		var ox := float((h % 36) - 18)
 		var oy := float(((h / 7) % 18) - 9)
 		var gp := center + Vector2(ox, oy)
-		draw_line(gp, gp + Vector2(-4, -7), COLOR_GRASS_TUFT, 1.8, true)
-		draw_line(gp, gp + Vector2(1, -9), COLOR_GRASS_TUFT, 1.8, true)
-		draw_line(gp, gp + Vector2(5, -6), COLOR_GRASS_TUFT, 1.8, true)
+		var tc := Color(COLOR_GRASS_TUFT.r, COLOR_GRASS_TUFT.g, COLOR_GRASS_TUFT.b, COLOR_GRASS_TUFT.a * detail_alpha)
+		draw_line(gp, gp + Vector2(-4, -7), tc, 1.8, true)
+		draw_line(gp, gp + Vector2(1, -9), tc, 1.8, true)
+		draw_line(gp, gp + Vector2(5, -6), tc, 1.8, true)
 	var flower_mod := 5 if inside else 4
 	if h % flower_mod == 0:
 		var fx := float(((h / 11) % 44) - 22)
 		var fy := float(((h / 17) % 20) - 10)
 		var fp := center + Vector2(fx, fy)
 		var flower_col := Color("#FFF8EC") if (h % 2 == 0) else (Color("#F7B7C4") if (h % 3 == 0) else Color("#FFE082"))
+		flower_col.a = detail_alpha
 		draw_circle(fp, 3.6, flower_col)
-		draw_circle(fp, 1.4, Color("#F2A65A"))
+		draw_circle(fp, 1.4, Color("#F2A65A", detail_alpha))
 
 
 func _draw_town_perimeter_fences() -> void:

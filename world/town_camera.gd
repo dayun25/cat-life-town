@@ -7,7 +7,7 @@ signal world_tapped(world_pos: Vector2)
 @export var min_zoom: float = 0.55
 @export var max_zoom: float = 1.65
 @export var drag_threshold_px: float = 18.0
-@export var bounds_rect: Rect2 = Rect2(-980.0, -180.0, 1960.0, 1340.0)
+@export var bounds_rect: Rect2 = Rect2(-640.0, 140.0, 1280.0, 720.0)
 @export var drag_inertia_damping: float = 8.0
 @export var max_inertia_speed: float = 2400.0
 @export var inertia_stop_speed: float = 12.0
