@@ -12,6 +12,8 @@ const SPRITE_TUNING: Dictionary = {
 	"shop_cat_meal": {"scale": 0.59, "offset_y": 8.0, "label_y": -250.0},
 	"shop_grooming": {"scale": 0.59, "offset_y": 8.0, "label_y": -248.0},
 	"shop_grilled_fish": {"scale": 0.60, "offset_y": 6.0, "label_y": -255.0},
+	"shop_massage": {"scale": 0.59, "offset_y": 8.0, "label_y": -238.0},
+	"shop_catnip_cafe": {"scale": 0.59, "offset_y": 8.0, "label_y": -250.0},
 	"shop_dog_bbq": {"scale": 0.58, "offset_y": 8.0, "label_y": -248.0},
 	"producer_pier": {"scale": 0.62, "offset_y": 14.0, "label_y": -210.0},
 	"producer_garden": {"scale": 0.60, "offset_y": 10.0, "label_y": -220.0},

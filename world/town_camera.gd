@@ -4,10 +4,13 @@ extends Camera2D
 
 signal world_tapped(world_pos: Vector2)
 
+const BASE_MAP_SIZE: int = 14
+const BASE_BOUNDS_RECT := Rect2(-640.0, 140.0, 1280.0, 720.0)
+
 @export var min_zoom: float = 0.55
 @export var max_zoom: float = 1.65
 @export var drag_threshold_px: float = 18.0
-@export var bounds_rect: Rect2 = Rect2(-640.0, 140.0, 1280.0, 720.0)
+@export var bounds_rect: Rect2 = BASE_BOUNDS_RECT
 @export var drag_inertia_damping: float = 8.0
 @export var max_inertia_speed: float = 2400.0
 @export var inertia_stop_speed: float = 12.0
@@ -186,6 +189,20 @@ func set_target_zoom_immediate(val: float) -> void:
 	_target_zoom = clampf(val, min_zoom, max_zoom)
 	zoom = Vector2(_target_zoom, _target_zoom)
 	_has_zoom_anchor = false
+
+
+func update_bounds_for_map_size(map_size: int) -> void:
+	var clamped_size: int = clampi(map_size, BASE_MAP_SIZE, 22)
+	var extra_tiles: float = float(clamped_size - BASE_MAP_SIZE)
+	var half_w_expand: float = extra_tiles * IsoGrid.HALF_W
+	var h_expand: float = extra_tiles * IsoGrid.TILE_H
+	bounds_rect = Rect2(
+		BASE_BOUNDS_RECT.position.x - half_w_expand,
+		BASE_BOUNDS_RECT.position.y,
+		BASE_BOUNDS_RECT.size.x + half_w_expand * 2.0,
+		BASE_BOUNDS_RECT.size.y + h_expand
+	)
+	_clamp_position()
 
 
 func _set_zoom_target(val: float, anchor_screen: Vector2) -> void:

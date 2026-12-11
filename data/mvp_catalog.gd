@@ -40,6 +40,16 @@ static func get_all_buildings() -> Dictionary:
 		"shop_grilled_fish", "炙烤小鱼干摊", "shop", Vector2i(2, 2), 200,
 		15.0, 0.0, Color("#F6DEC6"), Color("#E06D53"), "res://minigames/grilled_fish_stall/grilled_fish_stall.tscn"
 	)
+	result["shop_massage"] = _make_building(
+		"shop_massage", "踩奶按摩馆", "shop", Vector2i(2, 2), 280,
+		36.0, 0.0, Color("#F4E4CE"), Color("#D88C68"), "",
+		"软萌肉垫踩奶理疗馆：营业赚取小鱼干，并让全城小猫休息回体效率额外 +50%！"
+	)
+	result["shop_catnip_cafe"] = _make_building(
+		"shop_catnip_cafe", "猫薄荷咖啡馆", "shop", Vector2i(2, 2), 320,
+		48.0, 0.0, Color("#E8F5EB"), Color("#7CC492"), "",
+		"人气网红猫薄荷特调馆：消耗新鲜猫薄荷提供超高客单价自动营业收益！"
+	)
 	result["decor_cat_tree"] = _make_building(
 		"decor_cat_tree", "猫爬架广场", "decor", Vector2i(1, 1), 80,
 		4.0, 0.0, Color("#D8B88C"), Color("#9ED8BE"), ""
