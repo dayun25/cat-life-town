@@ -30,6 +30,7 @@ SynergyManager="*res://core/synergy_manager.gd"
 TimeWeatherManager="*res://core/time_weather_manager.gd"
 QuestManager="*res://core/quest_manager.gd"
 RecipeManager="*res://core/recipe_manager.gd"
+EventManager="*res://core/event_manager.gd"
 
 [display]
 
