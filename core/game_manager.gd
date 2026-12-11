@@ -10,7 +10,7 @@ var building_catalog: Dictionary = {}
 var placed_buildings: Array[Dictionary] = []
 var shop_levels: Dictionary = {} # building_id -> level (1..4)
 var unlocked_districts: Array[String] = ["cat_main_street"]
-var map_size: int = 20 # 20 / 24 / 28 阶梯扩地尺寸
+var map_size: int = 32 # 32×32 六阶渐进解锁大世界
 var fever_timers: Dictionary = {} # building_id -> remaining seconds
 var building_shortages: Dictionary = {} # building_id -> shortage text (e.g. "缺肥美三文鱼!")
 var harvest_cooldowns: Dictionary = {} # building_id -> remaining cooldown seconds
@@ -269,6 +269,8 @@ func _apply_passive_income() -> void:
 	var whole_total_coins: int = 0
 	var tick_min: float = PASSIVE_TICK_SEC / 60.0
 	var festival_mult: float = EventManager.get_festival_income_multiplier() if EventManager != null else 1.0
+	var is_night: bool = TimeWeatherManager != null and TimeWeatherManager.current_phase_id == "night"
+	var global_dist_mult: float = SynergyManager.get_global_district_multiplier(is_night) if SynergyManager != null and SynergyManager.has_method("get_global_district_multiplier") else 1.0
 	for entry in placed_buildings:
 		var bid: String = str(entry.get("building_id", ""))
 		if not building_catalog.has(bid):
@@ -285,7 +287,7 @@ func _apply_passive_income() -> void:
 		var time_weather_mult: float = TimeWeatherManager.get_income_multiplier(bid) if TimeWeatherManager != null else 1.0
 		var recipe_mult: float = RecipeManager.get_shop_recipe_multiplier(bid) if RecipeManager != null else 1.0
 		var lucky_mult: float = ResidentManager.roll_lucky_bonus_multiplier(bid) if ResidentManager != null else 1.0
-		var shop_fest_mult: float = festival_mult if data.category == "shop" else 1.0
+		var shop_fest_mult: float = (festival_mult * global_dist_mult) if data.category == "shop" else 1.0
 		var mult: float = fever_mult * staff_mult * synergy_mult * time_weather_mult * recipe_mult * lucky_mult * shop_fest_mult
 		var added_fish: int = 0
 

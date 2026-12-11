@@ -15,6 +15,7 @@ const SPRITE_TUNING: Dictionary = {
 	"shop_massage": {"scale": 0.59, "offset_y": 8.0, "label_y": -238.0},
 	"shop_catnip_cafe": {"scale": 0.59, "offset_y": 8.0, "label_y": -250.0},
 	"shop_dog_bbq": {"scale": 0.58, "offset_y": 8.0, "label_y": -248.0},
+	"shop_capybara_onsen": {"scale": 0.59, "offset_y": 8.0, "label_y": -250.0},
 	"producer_pier": {"scale": 0.62, "offset_y": 14.0, "label_y": -210.0},
 	"producer_garden": {"scale": 0.60, "offset_y": 10.0, "label_y": -220.0},
 	"producer_supply_dock": {"scale": 0.60, "offset_y": 10.0, "label_y": -242.0},
@@ -40,9 +41,10 @@ func setup(b_data: BuildingData, origin_cell: Vector2i, b_level: int = 1) -> voi
 	data = b_data
 	grid_origin = origin_cell
 	level = b_level
-	# 定位到占地最前方格子的中心，确保 Y-Sort 遮挡准确
+	# 定位到占地最前方格子的中心，并叠加地形高程（支持 +1 层梯田与 +2 层山巅），确保 Y-Sort 遮挡准确
 	var anchor_cell := origin_cell + Vector2i(data.footprint.x - 1, data.footprint.y - 1)
-	position = IsoGrid.grid_to_world(anchor_cell)
+	var elev: float = TownMapLayout.get_elevation(origin_cell)
+	position = IsoGrid.grid_to_world_elev(anchor_cell, elev)
 	_setup_sprite()
 	_build_labels()
 	queue_redraw()

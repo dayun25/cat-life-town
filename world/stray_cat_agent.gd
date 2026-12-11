@@ -58,7 +58,7 @@ func setup(s_data: SpeciesData, grid_astar: AStarGrid2D, road_list: Array[Vector
 	astar = grid_astar
 	walkable_cells = road_list
 	current_cell = start_cell
-	position = IsoGrid.grid_to_world(start_cell)
+	position = IsoGrid.grid_to_world_elev(start_cell, TownMapLayout.get_elevation(start_cell))
 	_anim_time = randf() * TAU
 	_wait_timer = randf_range(2.2, 4.5)
 	_bubble_line_idx = randi() % HELP_LINES.size()
@@ -133,7 +133,7 @@ func is_point_inside(world_pos: Vector2) -> bool:
 	var body_center: Vector2 = global_position + Vector2(0.0, -32.0)
 	if world_pos.distance_to(body_center) <= 56.0:
 		return true
-	var tapped_cell: Vector2i = IsoGrid.world_to_grid(world_pos)
+	var tapped_cell: Vector2i = IsoGrid.world_to_grid_smart(world_pos)
 	return tapped_cell == current_cell
 
 
@@ -166,7 +166,7 @@ func _process(delta: float) -> void:
 	else:
 		_is_moving = true
 		var next_cell: Vector2i = _path[0]
-		var target_pos: Vector2 = IsoGrid.grid_to_world(next_cell)
+		var target_pos: Vector2 = IsoGrid.grid_to_world_elev(next_cell, TownMapLayout.get_elevation(next_cell))
 		var diff: Vector2 = target_pos - position
 		if absf(diff.x) > 1.0:
 			_facing_dir = 1.0 if diff.x >= 0.0 else -1.0

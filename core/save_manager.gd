@@ -37,7 +37,8 @@ func save_game() -> bool:
 		"buildings": buildings_data,
 		"shop_levels": GameManager.shop_levels.duplicate(),
 		"unlocked_districts": GameManager.unlocked_districts.duplicate(),
-		"map_size": GameManager.map_size,
+		"map_size": TownMapLayout.WORLD_SIZE,
+		"map_layout_version": 3,
 		"time_weather": TimeWeatherManager.to_dict() if TimeWeatherManager != null else {},
 		"quests": QuestManager.to_dict() if QuestManager != null else {},
 		"recipes": RecipeManager.to_dict() if RecipeManager != null else {},
@@ -98,15 +99,13 @@ func apply_loaded_data(data: Dictionary) -> bool:
 	var saved_districts: Array = data.get("unlocked_districts", ["cat_main_street"])
 	GameManager.unlocked_districts.clear()
 	for d in saved_districts:
-		GameManager.unlocked_districts.append(str(d))
+		var d_str: String = str(d)
+		if not d_str.is_empty() and not GameManager.unlocked_districts.has(d_str):
+			GameManager.unlocked_districts.append(d_str)
+	if not GameManager.unlocked_districts.has("cat_main_street"):
+		GameManager.unlocked_districts.insert(0, "cat_main_street")
 
-	var saved_map_size: int = int(data.get("map_size", 20))
-	if saved_map_size >= 28:
-		GameManager.map_size = 28
-	elif saved_map_size >= 24:
-		GameManager.map_size = 24
-	else:
-		GameManager.map_size = 20
+	GameManager.map_size = TownMapLayout.WORLD_SIZE
 
 	if TimeWeatherManager != null:
 		var raw_tw: Variant = data.get("time_weather", {})

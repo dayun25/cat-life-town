@@ -263,6 +263,58 @@ func refresh_world_lights() -> void:
 					"phase": node2d.position.x * 0.019 + node2d.position.y * 0.011,
 				})
 				continue
+			elif pid == "prop_coastal_lighthouse":
+				sources.append({
+					"kind": "lamp",
+					"pos": node2d.position + Vector2(0.0, -172.0),
+					"ground_pos": node2d.position + Vector2(0.0, 10.0),
+					"radius": 42.0,
+					"light_scale": 2.0,
+					"light_energy": 0.72,
+					"light_color": Color("#FFD670"),
+					"warmth": 1.0,
+					"phase": node2d.position.x * 0.013 + node2d.position.y * 0.017,
+				})
+				continue
+			elif pid == "prop_sakura_shrine":
+				sources.append({
+					"kind": "shop",
+					"pos": node2d.position + Vector2(0.0, -68.0),
+					"ground_pos": node2d.position + Vector2(0.0, 10.0),
+					"radius": 42.0,
+					"light_scale": 1.30,
+					"light_energy": 0.46,
+					"light_color": Color("#FFB676"),
+					"warmth": 0.85,
+					"phase": node2d.position.x * 0.015 + node2d.position.y * 0.019,
+				})
+				continue
+			elif pid == "prop_windmill_tower":
+				sources.append({
+					"kind": "shop",
+					"pos": node2d.position + Vector2(0.0, -90.0),
+					"ground_pos": node2d.position + Vector2(0.0, 10.0),
+					"radius": 38.0,
+					"light_scale": 1.25,
+					"light_energy": 0.42,
+					"light_color": Color("#FFBE68"),
+					"warmth": 0.82,
+					"phase": node2d.position.x * 0.014 + node2d.position.y * 0.012,
+				})
+				continue
+			elif pid == "prop_hot_spring_source":
+				sources.append({
+					"kind": "fountain",
+					"pos": node2d.position + Vector2(0.0, -30.0),
+					"ground_pos": node2d.position + Vector2(0.0, 6.0),
+					"radius": 46.0,
+					"light_scale": 1.0,
+					"light_energy": 0.34,
+					"light_color": Color("#8AE4EA"),
+					"warmth": 0.72,
+					"phase": node2d.position.x * 0.021 + node2d.position.y * 0.014,
+				})
+				continue
 
 		var data_val: Variant = node2d.get("data")
 		if data_val is BuildingData:
@@ -461,10 +513,10 @@ class _LanternGlowLayer extends Node2D:
 
 	func _init_fireflies() -> void:
 		_fireflies.clear()
-		var center: Vector2 = IsoGrid.grid_to_world(Vector2i(9, 9))
+		var center: Vector2 = IsoGrid.grid_to_world(Vector2i(15, 15))
 		for i in range(FIREFLY_COUNT):
 			var angle: float = (float(i) / float(FIREFLY_COUNT)) * TAU + randf_range(-0.2, 0.2)
-			var dist: float = randf_range(200.0, 1350.0)
+			var dist: float = randf_range(220.0, 1850.0)
 			_fireflies.append({
 				"base": center + Vector2(cos(angle) * dist, sin(angle) * dist * 0.56),
 				"amp_x": randf_range(16.0, 42.0),

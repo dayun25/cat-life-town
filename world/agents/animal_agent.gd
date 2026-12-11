@@ -32,7 +32,7 @@ func setup(s_data: SpeciesData, grid_astar: AStarGrid2D, road_list: Array[Vector
 	astar = grid_astar
 	walkable_cells = road_list
 	_current_cell = start_cell
-	position = IsoGrid.grid_to_world(start_cell)
+	position = IsoGrid.grid_to_world_elev(start_cell, TownMapLayout.get_elevation(start_cell))
 	_anim_time = randf() * 6.28
 	_wait_timer = randf_range(0.4, 2.0)
 	_setup_sprite()
@@ -109,7 +109,7 @@ func _process(delta: float) -> void:
 	else:
 		_is_moving = true
 		var next_cell: Vector2i = _path[0]
-		var target_pos := IsoGrid.grid_to_world(next_cell)
+		var target_pos := IsoGrid.grid_to_world_elev(next_cell, TownMapLayout.get_elevation(next_cell))
 		var diff := target_pos - position
 		if absf(diff.x) > 1.0:
 			_facing_dir = 1.0 if diff.x >= 0.0 else -1.0
