@@ -1,0 +1,303 @@
+name: Build & Release Cat Life Town (Android / Windows / macOS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag (e.g. v1.0.0). If provided with publish_release=true, creates/updates the GitHub Release."
+        required: false
+        default: "v1.0.0"
+      publish_release:
+        description: "Publish built installers to GitHub Release & trigger Pages mirror deploy"
+        type: boolean
+        required: false
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: "build-release-${{ github.ref }}"
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: "4.8"
+  GODOT_RELEASE_TAG: "4.8-stable"
+  GODOT_TEMPLATE_DIR_NAME: "4.8.stable"
+
+jobs:
+  build-all-platforms:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version tag
+        id: meta
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            PUBLISH="true"
+          else
+            TAG="${{ inputs.release_tag }}"
+            if [ -z "$TAG" ]; then
+              TAG="v1.0.0-ci"
+            fi
+            PUBLISH="${{ inputs.publish_release }}"
+          fi
+          CLEAN_VER="${TAG#v}"
+          CLEAN_VER="${CLEAN_VER%%-*}"
+          if [ -z "$CLEAN_VER" ]; then
+            CLEAN_VER="1.0.0"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "clean_ver=${CLEAN_VER}" >> "$GITHUB_OUTPUT"
+          echo "publish=${PUBLISH}" >> "$GITHUB_OUTPUT"
+          echo "Resolved TAG=${TAG}, CLEAN_VER=${CLEAN_VER}, PUBLISH=${PUBLISH}"
+
+      - name: Set up JDK 17 (for Android APK signing)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Cache Godot 4.8 binary and export templates
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/godot-cache
+          key: godot-linux-${{ env.GODOT_RELEASE_TAG }}-v1
+
+      - name: Install Godot 4.8 and export templates
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/godot-cache "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR_NAME}"
+
+          GODOT_BIN_ZIP="/tmp/godot-cache/Godot_v${GODOT_RELEASE_TAG}_linux.x86_64.zip"
+          GODOT_TPL_TPZ="/tmp/godot-cache/Godot_v${GODOT_RELEASE_TAG}_export_templates.tpz"
+
+          if [ ! -f "$GODOT_BIN_ZIP" ]; then
+            curl -fL --retry 3 --retry-delay 5 \
+              "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE_TAG}/Godot_v${GODOT_RELEASE_TAG}_linux.x86_64.zip" \
+              -o "$GODOT_BIN_ZIP"
+          fi
+          if [ ! -f "$GODOT_TPL_TPZ" ]; then
+            curl -fL --retry 3 --retry-delay 5 \
+              "https://github.com/godotengine/godot/releases/download/${GODOT_RELEASE_TAG}/Godot_v${GODOT_RELEASE_TAG}_export_templates.tpz" \
+              -o "$GODOT_TPL_TPZ"
+          fi
+
+          unzip -o -q "$GODOT_BIN_ZIP" -d /tmp/godot-bin
+          chmod +x "/tmp/godot-bin/Godot_v${GODOT_RELEASE_TAG}_linux.x86_64"
+          sudo ln -sf "/tmp/godot-bin/Godot_v${GODOT_RELEASE_TAG}_linux.x86_64" /usr/local/bin/godot
+          godot --version
+
+          unzip -o -q "$GODOT_TPL_TPZ" -d /tmp/godot-templates
+          cp -R /tmp/godot-templates/templates/. "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR_NAME}/"
+          ls -lh "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR_NAME}/" | head -n 20
+
+      - name: Prepare Android SDK, Keystore, and Godot export presets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          ANDROID_KEYSTORE_USER: ${{ secrets.ANDROID_KEYSTORE_USER || 'androiddebugkey' }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'android' }}
+          CLEAN_VER: ${{ steps.meta.outputs.clean_ver }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.config/godot" "$HOME/.android" build/windows build/macos dist
+
+          KEYSTORE_PATH="$HOME/.android/debug.keystore"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "Loaded Android signing keystore from secret."
+          else
+            rm -f "$KEYSTORE_PATH"
+            keytool -keyalg RSA -genkeypair \
+              -alias "$ANDROID_KEYSTORE_USER" \
+              -keypass "$ANDROID_KEYSTORE_PASSWORD" \
+              -keystore "$KEYSTORE_PATH" \
+              -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+              -dname "CN=Cat Life Town,O=CatLifeTown,C=CN" \
+              -validity 9999 \
+              -deststoretype pkcs12
+            echo "Generated temporary Android debug keystore."
+          fi
+
+          ANDROID_SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK_DIR=${ANDROID_SDK_DIR}"
+          ls -la "${ANDROID_SDK_DIR}/build-tools" || true
+
+          cat > "$HOME/.config/godot/editor_settings-${GODOT_VERSION}.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "${ANDROID_SDK_DIR}"
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/debug_keystore = "${KEYSTORE_PATH}"
+          export/android/debug_keystore_user = "${ANDROID_KEYSTORE_USER}"
+          export/android/debug_keystore_pass = "${ANDROID_KEYSTORE_PASSWORD}"
+          EOF
+
+          cp export_presets.template.cfg export_presets.cfg
+          python3 - "$KEYSTORE_PATH" "$ANDROID_KEYSTORE_USER" "$ANDROID_KEYSTORE_PASSWORD" "$CLEAN_VER" <<'PY'
+          import pathlib, re, sys
+
+          ks_path, ks_user, ks_pass, clean_ver = sys.argv[1:5]
+          p = pathlib.Path("export_presets.cfg")
+          text = p.read_text(encoding="utf-8")
+          text = re.sub(r'^keystore/debug=.*$', f'keystore/debug="{ks_path}"', text, flags=re.M)
+          text = re.sub(r'^keystore/debug_user=.*$', f'keystore/debug_user="{ks_user}"', text, flags=re.M)
+          text = re.sub(r'^keystore/debug_password=.*$', f'keystore/debug_password="{ks_pass}"', text, flags=re.M)
+          text = re.sub(r'^version/name=.*$', f'version/name="{clean_ver}"', text, flags=re.M)
+          text = re.sub(r'^application/short_version=.*$', f'application/short_version="{clean_ver}"', text, flags=re.M)
+          text = re.sub(r'^application/version=.*$', f'application/version="{clean_ver}"', text, flags=re.M)
+          p.write_text(text, encoding="utf-8")
+          PY
+
+      - name: Import resources and headless smoke test
+        run: |
+          set -euo pipefail
+          godot --headless --path . --import --quit
+          godot --headless --path . --quit-after 2
+
+      - name: Export Android APK
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          godot --headless --path . --export-debug "Android" "build/CatLifeTown-Android.apk"
+          test -s "build/CatLifeTown-Android.apk"
+          unzip -t "build/CatLifeTown-Android.apk" > /dev/null
+          cp "build/CatLifeTown-Android.apk" "dist/CatLifeTown-${TAG}-Android.apk"
+          ls -lh "dist/CatLifeTown-${TAG}-Android.apk"
+
+      - name: Export Windows x64 portable zip
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          STAGE="build/stage-win/CatLifeTown-${TAG}-Windows-x64"
+          mkdir -p "$STAGE"
+          godot --headless --path . --export-release "Windows Desktop" "$STAGE/CatLifeTown.exe"
+          test -s "$STAGE/CatLifeTown.exe"
+
+          cat > "$STAGE/使用说明.txt" <<'EOF'
+          《猫咪生活小镇 Cat Life Town》— Windows 独立免安装版
+          ====================================================
+          1. 请先将整个压缩包完全解压缩到任意文件夹。
+          2. 双击 CatLifeTown.exe 即可开始游玩（纯本地离线，自动存档）。
+          3. 基本操作：
+             - 左键拖拽：平移 2.5D 海滨小镇；鼠标滚轮：缩放视角
+             - 点击店铺：进入对应治愈/快节奏小游戏营业或查看经营详情
+             - 点击建造/整理：在 48×48 六阶渐进大世界自由规划街区与解锁新地貌
+          EOF
+
+          (cd build/stage-win && zip -rq "../../dist/CatLifeTown-${TAG}-Windows-x64.zip" "CatLifeTown-${TAG}-Windows-x64")
+          ls -lh "dist/CatLifeTown-${TAG}-Windows-x64.zip"
+
+      - name: Export macOS Universal zip (Apple Silicon + Intel)
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          godot --headless --path . --export-release "macOS" "build/macos/CatLifeTown-raw.zip"
+          test -s "build/macos/CatLifeTown-raw.zip"
+
+          STAGE="build/stage-mac/CatLifeTown-${TAG}-macOS-Universal"
+          mkdir -p "$STAGE"
+          unzip -q "build/macos/CatLifeTown-raw.zip" -d "$STAGE"
+          APP_DIR="$(find "$STAGE" -maxdepth 2 -name '*.app' -type d | head -n 1)"
+          test -n "$APP_DIR"
+          APP_NAME="$(basename "$APP_DIR")"
+
+          cat > "$STAGE/首次点我启动猫咪生活小镇.command" <<EOF
+          #!/bin/bash
+          cd "\$(dirname "\$0")"
+          xattr -cr "${APP_NAME}" 2>/dev/null || true
+          open "${APP_NAME}"
+          EOF
+          chmod +x "$STAGE/首次点我启动猫咪生活小镇.command"
+
+          cat > "$STAGE/使用说明.txt" <<EOF
+          《猫咪生活小镇 Cat Life Town》— macOS 通用独立版（支持 M 系列与 Intel 芯片）
+          ============================================================================
+          1. 首次启动（解除未公证应用拦截）：
+             • 解压后，先右键「首次点我启动猫咪生活小镇.command」→ 点「打开」→ 再点一次「打开」。
+             • 之后直接把「${APP_NAME}」拖进「应用程序 (Applications)」文件夹，随时双击畅玩！
+          2. 纯本地离线运行，进度自动保存。
+          EOF
+
+          (cd build/stage-mac && zip -rq -y "../../dist/CatLifeTown-${TAG}-macOS-Universal.zip" "CatLifeTown-${TAG}-macOS-Universal")
+          ls -lh "dist/CatLifeTown-${TAG}-macOS-Universal.zip"
+
+      - name: Generate SHA-256 checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum CatLifeTown-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cat-life-town-${{ steps.meta.outputs.tag }}
+          path: dist/*
+
+      - name: Publish GitHub Release
+        if: ${{ steps.meta.outputs.publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="$(mktemp)"
+          cat > "$NOTES_FILE" <<EOF
+          ## 🐾 猫咪生活小镇（Cat Life Town）${TAG}
+
+          > 竖屏 2.5D 暖绘本风猫咪综合生活小镇经营游戏，纯本地离线，支持 **Android / Windows / macOS（Apple Silicon & Intel 通用）** 三端独立畅玩！
+
+          ### 本版本核心亮点
+          - **48×48 宽敞六阶渐进大世界**：渔港初心商街 → 北坡暖阳梯田（+1层） → 汪汪公园与东港 → 卡皮巴拉竹林温泉谷 → 南岬灯塔半岛 → 云端樱花神社山巅（+2层），1,100+ 格自由沙盒与 400+ 格环形散步路网。
+          - **6 家独立竖屏小游戏**：鲜食猫饭馆、蓬松洗护屋、炙烤小鱼干摊、钓鱼码头、汪汪大骨头烧烤摊、卡皮巴拉暖汤柚子温泉屋。
+          - **完整经营系统**：8 种食材供应链与仓库、8 套邻接商圈组合、20 分钟舒缓昼夜光影与天气日报、猫咪个体养成/体力轮班、17 道菜谱研发树、镇长 Lv.1–10 成长与每日委托、海滨鱼干节与 VIP 探店。
+
+          ### 快速下载指引（国内加速）
+          - 无法直连 GitHub 或下载偏慢？请直接访问 **[发布页（支持同源直链 + 国内多源自动测速优选）](https://dayun25.github.io/cat-life-town/)** 一键下载！
+          - **Android 手机**：安装 \`CatLifeTown-${TAG}-Android.apk\`
+          - **Windows 电脑**：解压 \`CatLifeTown-${TAG}-Windows-x64.zip\` 后双击 \`CatLifeTown.exe\`
+          - **macOS 电脑（M 系列 / Intel 通用）**：解压 \`CatLifeTown-${TAG}-macOS-Universal.zip\` 后右键运行 \`首次点我启动猫咪生活小镇.command\`
+
+          ### SHA-256 校验值
+          \`\`\`
+          $(cat dist/SHA256SUMS.txt)
+          \`\`\`
+          EOF
+
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release edit "$TAG" -R "${{ github.repository }}" \
+              --title "猫咪生活小镇 ${TAG}（48×48 六阶大世界 · 三端正式版）" \
+              --notes-file "$NOTES_FILE"
+            gh release upload "$TAG" -R "${{ github.repository }}" --clobber \
+              "dist/CatLifeTown-${TAG}-Android.apk#猫咪生活小镇 ${TAG} - Android 安装包 (.apk)" \
+              "dist/CatLifeTown-${TAG}-Windows-x64.zip#猫咪生活小镇 ${TAG} - Windows 64位独立版 (.zip)" \
+              "dist/CatLifeTown-${TAG}-macOS-Universal.zip#猫咪生活小镇 ${TAG} - macOS 通用版 M系列+Intel (.zip)" \
+              "dist/SHA256SUMS.txt#SHA-256 校验文件"
+          else
+            gh release create "$TAG" -R "${{ github.repository }}" \
+              --title "猫咪生活小镇 ${TAG}（48×48 六阶大世界 · 三端正式版）" \
+              --notes-file "$NOTES_FILE" \
+              "dist/CatLifeTown-${TAG}-Android.apk#猫咪生活小镇 ${TAG} - Android 安装包 (.apk)" \
+              "dist/CatLifeTown-${TAG}-Windows-x64.zip#猫咪生活小镇 ${TAG} - Windows 64位独立版 (.zip)" \
+              "dist/CatLifeTown-${TAG}-macOS-Universal.zip#猫咪生活小镇 ${TAG} - macOS 通用版 M系列+Intel (.zip)" \
+              "dist/SHA256SUMS.txt#SHA-256 校验文件"
+          fi
+
+      - name: Trigger GitHub Pages mirror sync
+        if: ${{ steps.meta.outputs.publish == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run deploy-pages.yml -R "${{ github.repository }}" || true

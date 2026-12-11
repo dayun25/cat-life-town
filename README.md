@@ -1,6 +1,18 @@
 # 猫咪生活小镇（Cat Life Town）
 
-> 一款竖屏 2.5D 等距视角的猫咪综合生活小镇经营手游：宏观自由建城养猫，微观进店亲手体验多种差异化玩法（“治愈店 + 快节奏店”混搭），并支持后续以“新主题街区”形式扩展其他动物包（狗狗、水豚、仓鼠等）。
+> 一款竖屏 2.5D 等距视角的猫咪综合生活小镇经营手游：48×48 六阶渐进海滨大世界自由建城养猫，微观进店亲手体验 6 种差异化玩法（“治愈店 + 快节奏店”混搭），并内置狗狗公园与卡皮巴拉温泉谷扩展包。
+
+## 下载安装包（三端离线独立版 + 国内加速）
+
+👉 **[发布页（支持同源直链 + 国内多源自动测速优选）](https://dayun25.github.io/cat-life-town/)** · **[GitHub Releases 全部版本](https://github.com/dayun25/cat-life-town/releases)** · **[最新版直达（Latest）](https://github.com/dayun25/cat-life-town/releases/latest)**
+
+| 适用设备 | 最新版直链（`v1.0.0`） | 首次启动方式 |
+| :--- | :--- | :--- |
+| **Android 手机** | [CatLifeTown-v1.0.0-Android.apk](https://github.com/dayun25/cat-life-town/releases/download/v1.0.0/CatLifeTown-v1.0.0-Android.apk) | 下载安装 APK（纯本地离线，自动存档，竖屏 9:16 原生触控） |
+| **Windows 电脑** | [CatLifeTown-v1.0.0-Windows-x64.zip](https://github.com/dayun25/cat-life-town/releases/download/v1.0.0/CatLifeTown-v1.0.0-Windows-x64.zip) | 全部解压缩 → 双击 `CatLifeTown.exe` 即可游玩 |
+| **macOS 电脑（M 系列 / Intel 通用）** | [CatLifeTown-v1.0.0-macOS-Universal.zip](https://github.com/dayun25/cat-life-town/releases/download/v1.0.0/CatLifeTown-v1.0.0-macOS-Universal.zip) | 解压后右键 `首次点我启动猫咪生活小镇.command` 点「打开」，之后拖入应用程序随时秒开 |
+
+> 💡 **国内下载加速提示**：无法直连 GitHub 或下载偏慢时，直接打开 **[GitHub Pages 发布页](https://dayun25.github.io/cat-life-town/)**，页面会自动对「本站同源直链」「国内加速 1 (`ghfast.top`)」「国内加速 2 (`gh-proxy.com`)」并行测速并自动优选最快线路，也支持一键手动切换。如需接入自定义 OSS/CDN 加速源，可在仓库 `Settings → Secrets and variables → Actions → Variables` 中配置 `DOWNLOAD_MIRROR_BASE_URL` 或 `DOWNLOAD_MIRROR_PREFIXES`。
 
 ## 当前已确认的核心决策
 
