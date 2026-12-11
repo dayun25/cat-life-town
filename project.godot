@@ -28,6 +28,7 @@ MiniGameBridge="*res://core/minigame_bridge.gd"
 PackLoader="*res://core/pack_loader.gd"
 SynergyManager="*res://core/synergy_manager.gd"
 TimeWeatherManager="*res://core/time_weather_manager.gd"
+QuestManager="*res://core/quest_manager.gd"
 
 [display]
 
