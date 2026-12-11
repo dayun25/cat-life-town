@@ -1,15 +1,28 @@
 extends Node2D
 
-## 2.5D 等距占位建筑节点（支持自动 Y-Sort、点击缩放反馈与热潮标记）
-## 后期有 AI/画师正式 PNG 建筑贴图后，直接在此节点下替换 Sprite2D 即可。
+## 2.5D 等距建筑节点（支持正式手绘 PNG 贴图自动加载、自动 Y-Sort、点击缩放反馈与热潮标记）
+## 按 res://assets/textures/buildings/<building_id>.png 命名存放贴图，同名覆盖即可升级画师精绘。
 
 signal clicked(building_node: Node2D)
+
+const TEXTURE_DIR := "res://assets/textures/buildings/"
+
+# 每座建筑的贴图缩放与微调偏移（相对于占地最前格底部顶点 p_front），保证严丝合缝踩在 2:1 菱形格上
+const SPRITE_TUNING: Dictionary = {
+	"shop_cat_meal": {"scale": 0.59, "offset_y": 8.0, "label_y": -250.0},
+	"shop_grooming": {"scale": 0.59, "offset_y": 8.0, "label_y": -248.0},
+	"shop_grilled_fish": {"scale": 0.60, "offset_y": 6.0, "label_y": -255.0},
+	"producer_pier": {"scale": 0.62, "offset_y": 14.0, "label_y": -210.0},
+	"decor_cat_tree": {"scale": 0.42, "offset_y": 4.0, "label_y": -180.0},
+}
 
 var data: BuildingData
 var grid_origin: Vector2i = Vector2i.ZERO
 var level: int = 1
 var is_fever: bool = false
 
+var _sprite: Sprite2D
+var _has_texture: bool = false
 var _label: Label
 var _badge: Label
 var _bounce_tween: Tween
@@ -22,8 +35,40 @@ func setup(b_data: BuildingData, origin_cell: Vector2i, b_level: int = 1) -> voi
 	# 定位到占地最前方格子的中心，确保 Y-Sort 遮挡准确
 	var anchor_cell := origin_cell + Vector2i(data.footprint.x - 1, data.footprint.y - 1)
 	position = IsoGrid.grid_to_world(anchor_cell)
+	_setup_sprite()
 	_build_labels()
 	queue_redraw()
+
+
+func _setup_sprite() -> void:
+	_has_texture = false
+	if data == null:
+		return
+	var tex_path := "%s%s.png" % [TEXTURE_DIR, data.building_id]
+	if not ResourceLoader.exists(tex_path):
+		return
+	var tex := load(tex_path) as Texture2D
+	if tex == null:
+		return
+
+	if _sprite == null:
+		_sprite = Sprite2D.new()
+		_sprite.centered = false
+		_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		add_child(_sprite)
+
+	_sprite.texture = tex
+	var tex_size := tex.get_size()
+	var tune: Dictionary = SPRITE_TUNING.get(data.building_id, {})
+	var default_scale := 0.58 if data.footprint.x >= 2 else 0.42
+	var s: float = float(tune.get("scale", default_scale))
+	var off_y: float = float(tune.get("offset_y", 6.0))
+
+	# 预处理图底部留白 16px，将贴图底边中心对齐到菱形最前顶点 (0, IsoGrid.HALF_H)
+	_sprite.offset = Vector2(-tex_size.x * 0.5, -(tex_size.y - 16.0))
+	_sprite.position = Vector2(0.0, IsoGrid.HALF_H + off_y)
+	_sprite.scale = Vector2(s, s)
+	_has_texture = true
 
 
 func set_fever(active: bool) -> void:
@@ -42,7 +87,7 @@ func set_level(new_level: int) -> void:
 func play_tap_bounce() -> void:
 	if _bounce_tween and _bounce_tween.is_running():
 		_bounce_tween.kill()
-	scale = Vector2(1.08, 0.92)
+	scale = Vector2(1.07, 0.93)
 	_bounce_tween = create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_bounce_tween.tween_property(self, "scale", Vector2.ONE, 0.24)
 
@@ -58,22 +103,24 @@ func get_occupied_cells() -> Array[Vector2i]:
 
 
 func _build_labels() -> void:
+	var tune: Dictionary = SPRITE_TUNING.get(data.building_id, {}) if data else {}
+	var label_y: float = float(tune.get("label_y", -240.0)) if _has_texture else -145.0
+
 	if _label == null:
 		_label = Label.new()
 		_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_label.position = Vector2(-90, -145)
-		_label.custom_minimum_size = Vector2(180, 28)
+		_label.custom_minimum_size = Vector2(190, 28)
 		_label.add_theme_color_override("font_color", Color("#4A3525"))
 		_label.add_theme_color_override("font_outline_color", Color("#FFF8EC"))
 		_label.add_theme_constant_override("outline_size", 5)
 		_label.add_theme_font_size_override("font_size", 18)
 		add_child(_label)
+	_label.position = Vector2(-95, label_y)
 	_label.text = "%s Lv.%d" % [data.display_name, level]
 
 	if _badge == null:
 		_badge = Label.new()
 		_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_badge.position = Vector2(-80, -172)
 		_badge.custom_minimum_size = Vector2(160, 24)
 		_badge.text = "热潮 x2!"
 		_badge.visible = is_fever
@@ -82,33 +129,39 @@ func _build_labels() -> void:
 		_badge.add_theme_constant_override("outline_size", 4)
 		_badge.add_theme_font_size_override("font_size", 16)
 		add_child(_badge)
+	_badge.position = Vector2(-80, label_y - 26.0)
 
 
 func _draw() -> void:
 	if data == null:
 		return
-	var outline := Color("#4A3525")
 	var span_x := float(data.footprint.x)
 	var span_y := float(data.footprint.y)
-	# 建筑底座相对锚点（最前格）的偏移
 	var w_left := -IsoGrid.HALF_W * span_y
 	var w_right := IsoGrid.HALF_W * span_x
 	var back_y := -IsoGrid.HALF_H * (span_x + span_y)
-	var wall_h: float = 52.0 if data.category == "decor" else 74.0
 
 	var p_front := Vector2(0.0, IsoGrid.HALF_H)
 	var p_left := Vector2(w_left, IsoGrid.HALF_H - IsoGrid.HALF_H * span_y)
 	var p_right := Vector2(w_right, IsoGrid.HALF_H - IsoGrid.HALF_H * span_x)
 	var p_back := Vector2((span_x - span_y) * IsoGrid.HALF_W, IsoGrid.HALF_H + back_y)
 
-	# 统一脚底柔和阴影
-	var shadow_offset := Vector2(0.0, 6.0)
-	draw_colored_polygon(PackedVector2Array([
-		p_front + shadow_offset, p_right + shadow_offset,
-		p_back + shadow_offset, p_left + shadow_offset
-	]), Color("#4A3525", 0.18))
+	# 统一脚底柔和暖棕阴影（让所有建筑自然“踩实地面”）
+	if data.building_id != "producer_pier":
+		var shadow_offset := Vector2(0.0, 5.0)
+		draw_colored_polygon(PackedVector2Array([
+			p_front + shadow_offset, p_right + shadow_offset,
+			p_back + shadow_offset, p_left + shadow_offset
+		]), Color("#4A3525", 0.16 if _has_texture else 0.18))
 
-	# 左右墙面（暖绘本双面明暗）
+	# 若已加载正式手绘 PNG 贴图，不再绘制几何占位块
+	if _has_texture:
+		return
+
+	var outline := Color("#4A3525")
+	var wall_h: float = 52.0 if data.category == "decor" else 74.0
+
+	# 左右墙面（暖绘本双面明暗兜底）
 	var left_wall := PackedVector2Array([
 		p_left, p_front, p_front + Vector2(0, -wall_h), p_left + Vector2(0, -wall_h)
 	])
@@ -118,31 +171,28 @@ func _draw() -> void:
 	draw_colored_polygon(left_wall, data.base_color)
 	draw_colored_polygon(right_wall, data.base_color.darkened(0.10))
 
-	# 屋顶
-	var roof_pts := PackedVector2Array([
+	# 顶部屋顶面
+	var roof := PackedVector2Array([
 		p_front + Vector2(0, -wall_h),
 		p_right + Vector2(0, -wall_h),
 		p_back + Vector2(0, -wall_h),
 		p_left + Vector2(0, -wall_h),
 	])
-	draw_colored_polygon(roof_pts, data.roof_color)
+	draw_colored_polygon(roof, data.roof_color)
 
-	# 屋顶小屋脊（增加立体感）
-	var ridge_top := (p_front + p_back) * 0.5 + Vector2(0, -wall_h - 24.0)
-	draw_colored_polygon(PackedVector2Array([
-		p_left + Vector2(0, -wall_h), p_front + Vector2(0, -wall_h), ridge_top
-	]), data.roof_color.lightened(0.08))
-	draw_colored_polygon(PackedVector2Array([
-		p_front + Vector2(0, -wall_h), p_right + Vector2(0, -wall_h), ridge_top
-	]), data.roof_color.darkened(0.08))
+	# 暖棕绘本描边
+	var polys: Array[PackedVector2Array] = [left_wall, right_wall, roof]
+	for poly in polys:
+		var closed: PackedVector2Array = poly.duplicate()
+		closed.append(poly[0])
+		draw_polyline(closed, outline, 2.5, true)
 
-	# 暖色小橱窗（仅店铺）
+	# 可爱小招牌/门洞点缀
 	if data.category == "shop":
-		var win_center := (p_left + p_front) * 0.5 + Vector2(0, -wall_h * 0.45)
-		draw_rect(Rect2(win_center - Vector2(14, 12), Vector2(28, 24)), Color("#FFF3C4"), true)
-		draw_rect(Rect2(win_center - Vector2(14, 12), Vector2(28, 24)), outline, false, 2.0)
-
-	# 深暖棕统一描边
-	draw_polyline(left_wall + PackedVector2Array([left_wall[0]]), outline, 2.2, true)
-	draw_polyline(right_wall + PackedVector2Array([right_wall[0]]), outline, 2.2, true)
-	draw_polyline(roof_pts + PackedVector2Array([roof_pts[0]]), outline, 2.2, true)
+		var door_base := (p_front + p_right) * 0.5
+		var door_rect := Rect2(door_base + Vector2(-12, -34), Vector2(24, 34))
+		draw_rect(door_rect, Color("#FFF8EC"), true)
+		draw_rect(door_rect, outline, false, 2.0)
+	elif data.building_id == "producer_pier":
+		draw_line(p_front + Vector2(-18, -wall_h), p_front + Vector2(-18, -wall_h - 32), outline, 3.0)
+		draw_line(p_front + Vector2(-18, -wall_h - 32), p_front + Vector2(22, -wall_h - 14), Color("#FFF8EC"), 2.0)

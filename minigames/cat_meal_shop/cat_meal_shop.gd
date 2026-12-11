@@ -85,6 +85,8 @@ func _ready() -> void:
 	$RootVBox/MainRow/ShelfPanel/ShelfVBox/SideRow/YolkBtn.pressed.connect(func(): _add_bowl_item("egg_yolk", "熟蛋黄"))
 	$RootVBox/MainRow/ShelfPanel/ShelfVBox/SideRow/CarrotBtn.pressed.connect(func(): _add_bowl_item("carrot", "胡萝卜"))
 
+	_apply_food_button_icons()
+
 	$RootVBox/MainRow/ShelfPanel/ShelfVBox/TopRow/FreezeBtn.pressed.connect(func(): _add_bowl_item("freeze_dried", "冻干碎"))
 	$RootVBox/MainRow/ShelfPanel/ShelfVBox/TopRow/CatnipBtn.pressed.connect(func(): _add_bowl_item("catnip", "猫薄荷"))
 
@@ -138,6 +140,7 @@ func _load_current_order() -> void:
 func _select_meat(meat_id: String, meat_cn: String) -> void:
 	if _is_busy:
 		return
+	AudioManager.play_sfx("ui_click")
 	_stage.put_meat_on_board(meat_id)
 	_board_tip.text = "在左侧木砧板上滑动手指切「%s」（划 2 刀）！" % meat_cn
 
@@ -153,6 +156,7 @@ func _add_bowl_item(item_id: String, item_cn: String) -> void:
 	if not _bowl_items.has(item_id):
 		_bowl_items.append(item_id)
 		_stage.set_bowl_items(_bowl_items)
+		AudioManager.play_sfx("bowl_plop", -2.0, 0.08)
 		Input.vibrate_handheld(12)
 		_board_tip.text = "已加入「%s」！" % item_cn
 
@@ -160,6 +164,7 @@ func _add_bowl_item(item_id: String, item_cn: String) -> void:
 func _on_clear_pressed() -> void:
 	if _is_busy:
 		return
+	AudioManager.play_sfx("ui_click")
 	_bowl_items.clear()
 	_stage.clear_stage()
 	_board_tip.text = "已清空猫碗，可以重新拼配~"
@@ -220,6 +225,14 @@ func _on_serve_pressed() -> void:
 
 	_total_coins += earned
 	_stage.play_reaction(react)
+	if react == "bury":
+		AudioManager.play_sfx("cat_grumpy", -1.0, 0.06)
+	elif react == "catnip":
+		AudioManager.play_sfx("cat_happy", -1.0, 0.08)
+		AudioManager.play_sfx("stage_sparkle", -2.0, 0.03)
+	else:
+		AudioManager.play_sfx("cat_happy", -2.0, 0.06)
+		AudioManager.play_sfx("coin_earn", -3.0, 0.05)
 	_board_tip.text = msg
 	Input.vibrate_handheld(30)
 	_refresh_top_status()
@@ -233,6 +246,7 @@ func _on_serve_pressed() -> void:
 
 
 func _finish_shift() -> void:
+	AudioManager.play_sfx("stage_sparkle", -1.5, 0.02)
 	var res := MiniGameResult.new()
 	res.building_id = _context.building_id if _context else "shop_cat_meal"
 	res.completed = true
@@ -255,7 +269,24 @@ func _on_back_pressed() -> void:
 	queue_free()
 
 
+func _apply_food_button_icons() -> void:
+	var pairs: Array[Array] = [
+		[$RootVBox/MainRow/ShelfPanel/ShelfVBox/MeatRow/SalmonBtn, "res://assets/textures/food/food_salmon.png"],
+		[$RootVBox/MainRow/ShelfPanel/ShelfVBox/MeatRow/ChickenBtn, "res://assets/textures/food/food_chicken.png"],
+		[$RootVBox/MainRow/ShelfPanel/ShelfVBox/MeatRow/DuckBtn, "res://assets/textures/food/food_duck.png"],
+		[$RootVBox/MainRow/ShelfPanel/ShelfVBox/SideRow/PumpkinBtn, "res://assets/textures/food/food_pumpkin.png"],
+	]
+	for pair in pairs:
+		var btn: Button = pair[0]
+		var path: String = pair[1]
+		if ResourceLoader.exists(path):
+			var img := (load(path) as Texture2D).get_image()
+			if img != null:
+				img.resize(52, 52, Image.INTERPOLATE_LANCZOS)
+				btn.icon = ImageTexture.create_from_image(img)
+
+
 func _refresh_top_status() -> void:
-	_status_label.text = "鲜食猫饭馆  |  顾客 %d/%d  |  本局已赚: %d 小鱼干  |  库存鲜鱼: %d" % [
+	_status_label.text = "鲜食猫饭馆 | 顾客 %d/%d\n本局: +%d 小鱼干 | 鲜鱼: %d" % [
 		mini(_order_idx + 1, _shift_orders.size()), _shift_orders.size(), _total_coins, EconomyManager.fish
 	]

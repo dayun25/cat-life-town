@@ -1,6 +1,6 @@
 extends Control
 
-## 鲜食猫饭馆可视化舞台：绘制顾客小猫演出、左侧可滑动切菜砧板、中央层叠猫碗
+## 鲜食猫饭馆可视化舞台：正式绘本顾客小猫演出、木质切菜砧板 + 手绘食材、陶瓷猫耳碗层叠呈现
 
 signal meat_chopped(meat_id: String)
 
@@ -20,7 +20,19 @@ var bowl_items: Array[String] = [] # e.g. ["salmon", "egg_yolk", "cat_strip", "c
 var squeeze_progress: float = 0.0 # 0..1 长按挤猫条实时视觉
 
 var _anim_t: float = 0.0
+var _tex_cache: Dictionary = {}
 const OUTLINE := Color("#4A3525")
+
+
+func _get_tex(path: String) -> Texture2D:
+	if _tex_cache.has(path):
+		return _tex_cache[path] as Texture2D
+	if ResourceLoader.exists(path):
+		var t := load(path) as Texture2D
+		_tex_cache[path] = t
+		return t
+	_tex_cache[path] = null
+	return null
 
 
 func set_customer(species: SpeciesData) -> void:
@@ -108,6 +120,7 @@ func _gui_input(event: InputEvent) -> void:
 func _register_chop() -> void:
 	_last_slash_time = _anim_t
 	chop_count += 1
+	AudioManager.play_sfx("chop_meat", -1.5, 0.09)
 	Input.vibrate_handheld(15)
 	if chop_count >= CHOPS_REQUIRED:
 		var finished_meat := board_meat
@@ -118,22 +131,27 @@ func _register_chop() -> void:
 
 
 func _get_board_rect() -> Rect2:
-	return Rect2(Vector2(36, size.y * 0.44), Vector2(size.x * 0.40, size.y * 0.48))
+	return Rect2(Vector2(28, size.y * 0.44), Vector2(size.x * 0.44, size.y * 0.42))
 
 
 func _get_bowl_center() -> Vector2:
-	return Vector2(size.x * 0.72, size.y * 0.69)
+	return Vector2(size.x * 0.74, size.y * 0.65)
 
 
 func _draw() -> void:
-	# 背景暖色台面
+	# 背景暖色墙面与木台面
 	draw_rect(Rect2(Vector2.ZERO, size), Color("#FFF6E5"), true)
+	# 柔和竖条壁纸纹理
+	for wx in range(0, int(size.x), 56):
+		draw_rect(Rect2(Vector2(wx, 0), Vector2(28, size.y * 0.40)), Color("#FCEFD8", 0.55), true)
+
 	var counter_y := size.y * 0.40
-	draw_rect(Rect2(Vector2(0, counter_y), Vector2(size.x, size.y - counter_y)), Color("#EED7B7"), true)
+	draw_rect(Rect2(Vector2(0, counter_y), Vector2(size.x, size.y - counter_y)), Color("#EBD2AF"), true)
+	draw_rect(Rect2(Vector2(0, counter_y), Vector2(size.x, 14)), Color("#D8B488"), true)
 	draw_line(Vector2(0, counter_y), Vector2(size.x, counter_y), OUTLINE, 3.0)
 
-	# 1. 上半区：顾客小猫
-	_draw_customer_cat(Vector2(size.x * 0.22, counter_y - 12.0))
+	# 1. 上半区：正式绘本顾客小猫
+	_draw_customer_cat(Vector2(size.x * 0.18, counter_y - 4.0))
 
 	# 2. 左下区：木质切菜砧板
 	_draw_cutting_board(_get_board_rect())
@@ -147,150 +165,159 @@ func _draw() -> void:
 
 
 func _draw_customer_cat(base_pos: Vector2) -> void:
-	var primary := customer_species.primary_color if customer_species else Color("#F5EFE6")
-	var secondary := customer_species.secondary_color if customer_species else Color("#8C7362")
 	var offset := Vector2.ZERO
 	var rot: float = 0.0
+	var sx: float = 1.0
+	var sy: float = 1.0
 
 	match reaction_state:
 		"waiting":
 			offset.y = sin(_anim_t * 2.5) * 4.0
+			sy = 1.0 + sin(_anim_t * 2.5) * 0.025
 		"sniff":
-			offset.y = 14.0
+			offset.y = 16.0
+			rot = 0.12
 		"happy":
-			offset.y = -absf(sin(reaction_time * 12.0)) * 12.0
+			offset.y = -absf(sin(reaction_time * 12.0)) * 18.0
+			sy = 1.0 + sin(reaction_time * 24.0) * 0.06
 		"catnip":
-			rot = PI # 翻肚皮打滚！
-			offset.y = -18.0 + sin(reaction_time * 14.0) * 6.0
+			rot = PI + sin(reaction_time * 16.0) * 0.18 # 翻肚皮打滚！
+			offset.y = -32.0 + sin(reaction_time * 14.0) * 8.0
 		"bury":
-			offset.x = -24.0 # 嫌弃后退
+			offset.x = -26.0 # 嫌弃后退
+			rot = -0.10
 
-	draw_set_transform(base_pos + offset, rot, Vector2.ONE)
-	# 身体露半截在窗口
-	draw_circle(Vector2(0, -18), 44.0, primary)
-	draw_circle(Vector2(0, -14), 24.0, secondary)
-	draw_arc(Vector2(0, -18), 44.0, 0.0, TAU, 32, OUTLINE, 3.0, true)
+	var sp_id := customer_species.species_id if customer_species else "cat_ragdoll"
+	var cat_tex := _get_tex("res://assets/textures/species/%s.png" % sp_id)
 
-	# 头部与双耳
-	var hp := Vector2(0, -68)
-	var el := PackedVector2Array([hp + Vector2(-36, -12), hp + Vector2(-32, -56), hp + Vector2(-6, -26)])
-	var er := PackedVector2Array([hp + Vector2(36, -12), hp + Vector2(32, -56), hp + Vector2(6, -26)])
-	draw_colored_polygon(el, primary)
-	draw_colored_polygon(er, primary)
-	draw_polyline(el + PackedVector2Array([el[0]]), OUTLINE, 3.0, true)
-	draw_polyline(er + PackedVector2Array([er[0]]), OUTLINE, 3.0, true)
-
-	draw_circle(hp, 40.0, primary)
-	draw_arc(hp, 40.0, 0.0, TAU, 32, OUTLINE, 3.0, true)
-
-	# 表情切换
-	if reaction_state == "happy" or reaction_state == "catnip":
-		# 开心弯弯眼 / 星星眼
-		draw_arc(hp + Vector2(-14, -4), 8.0, PI, TAU, 12, OUTLINE, 3.0, true)
-		draw_arc(hp + Vector2(14, -4), 8.0, PI, TAU, 12, OUTLINE, 3.0, true)
-		draw_circle(hp + Vector2(-24, 6), 5.0, Color("#F497A9", 0.7))
-		draw_circle(hp + Vector2(24, 6), 5.0, Color("#F497A9", 0.7))
-	elif reaction_state == "bury":
-		# 嫌弃 >< 眼
-		draw_line(hp + Vector2(-20, -10), hp + Vector2(-8, -2), OUTLINE, 3.0)
-		draw_line(hp + Vector2(-20, 4), hp + Vector2(-8, -2), OUTLINE, 3.0)
-		draw_line(hp + Vector2(20, -10), hp + Vector2(8, -2), OUTLINE, 3.0)
-		draw_line(hp + Vector2(20, 4), hp + Vector2(8, -2), OUTLINE, 3.0)
+	if cat_tex != null:
+		var draw_size := Vector2(215, 215)
+		var pivot := base_pos + Vector2(0, -85) + offset
+		draw_set_transform(pivot, rot, Vector2(sx, sy))
+		var dest := Rect2(-draw_size * 0.5, draw_size)
+		draw_texture_rect(cat_tex, dest, false)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	else:
-		draw_circle(hp + Vector2(-14, -4), 4.5, OUTLINE)
-		draw_circle(hp + Vector2(14, -4), 4.5, OUTLINE)
+		# 缺省几何兜底
+		var primary := customer_species.primary_color if customer_species else Color("#F5EFE6")
+		draw_set_transform(base_pos + offset, rot, Vector2(sx, sy))
+		draw_circle(Vector2(0, -68), 44.0, primary)
+		draw_arc(Vector2(0, -68), 44.0, 0.0, TAU, 32, OUTLINE, 3.0, true)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	draw_circle(hp + Vector2(0, 5), 3.5, Color("#E88C8C"))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-	# 埋屎小爪子动画 / 开心爱心浮起
+	# 情绪粒子与演出贴纸
 	if reaction_state == "bury":
-		var scratch_x := sin(reaction_time * 24.0) * 18.0
-		var paw_pos := base_pos + Vector2(46.0 + scratch_x, -6.0)
-		draw_circle(paw_pos, 14.0, primary)
-		draw_arc(paw_pos, 14.0, 0.0, TAU, 16, OUTLINE, 2.5, true)
+		var scratch_x := sin(reaction_time * 24.0) * 20.0
+		var paw_pos := base_pos + Vector2(68.0 + scratch_x, -16.0)
+		var primary := customer_species.primary_color if customer_species else Color("#F5EFE6")
+		draw_circle(paw_pos, 15.0, primary)
+		draw_arc(paw_pos, 15.0, 0.0, TAU, 16, OUTLINE, 2.5, true)
+		# 嫌弃井字/生气质感标记
+		var ang_p := base_pos + Vector2(64, -152)
+		draw_line(ang_p + Vector2(-10, -4), ang_p + Vector2(10, -4), Color("#D94E28"), 3.5)
+		draw_line(ang_p + Vector2(-10, 4), ang_p + Vector2(10, 4), Color("#D94E28"), 3.5)
+		draw_line(ang_p + Vector2(-4, -10), ang_p + Vector2(-4, 10), Color("#D94E28"), 3.5)
+		draw_line(ang_p + Vector2(4, -10), ang_p + Vector2(4, 10), Color("#D94E28"), 3.5)
 	elif reaction_state == "happy" or reaction_state == "catnip":
-		for i in range(3):
-			var hy := -95.0 - fmod(reaction_time * 55.0 + i * 24.0, 75.0)
-			var hx := -30.0 + i * 30.0
-			draw_circle(base_pos + Vector2(hx, hy), 7.0, Color("#F47C98", 0.85))
+		for i in range(4):
+			var hy := -135.0 - fmod(reaction_time * 62.0 + i * 24.0, 86.0)
+			var hx := -48.0 + i * 32.0
+			var hp := base_pos + Vector2(hx, hy)
+			draw_circle(hp + Vector2(-5, 0), 6.5, Color("#F47C98", 0.9))
+			draw_circle(hp + Vector2(5, 0), 6.5, Color("#F47C98", 0.9))
+			draw_colored_polygon(PackedVector2Array([hp + Vector2(-11, 2), hp + Vector2(11, 2), hp + Vector2(0, 14)]), Color("#F47C98", 0.9))
 
 
 func _draw_cutting_board(rect: Rect2) -> void:
-	draw_rect(rect, Color("#D6A77A"), true)
-	draw_rect(rect, OUTLINE, false, 3.0)
+	# 圆润暖木砧板 + 阴影
+	draw_rect(Rect2(rect.position + Vector2(4, 7), rect.size), Color("#4A3525", 0.16), true)
+	draw_rect(rect, Color("#D9AC7E"), true)
+	draw_rect(Rect2(rect.position + Vector2(8, 8), rect.size - Vector2(16, 16)), Color("#E3BC92"), true)
+	draw_rect(rect, OUTLINE, false, 3.2)
 	# 木纹线
-	draw_line(rect.position + Vector2(16, 26), rect.position + Vector2(rect.size.x - 16, 26), Color("#B88557", 0.5), 2.0)
-	draw_line(rect.position + Vector2(16, rect.size.y - 24), rect.position + Vector2(rect.size.x - 16, rect.size.y - 24), Color("#B88557", 0.5), 2.0)
+	draw_line(rect.position + Vector2(18, 28), rect.position + Vector2(rect.size.x - 18, 28), Color("#B88557", 0.45), 2.0)
+	draw_line(rect.position + Vector2(18, rect.size.y - 26), rect.position + Vector2(rect.size.x - 18, rect.size.y - 26), Color("#B88557", 0.45), 2.0)
 
 	if board_meat != "":
 		var mc := rect.get_center()
-		var col := _meat_color(board_meat)
-		# 绘制生肉块（切 1 刀后裂开缝隙）
-		var r := Rect2(mc - Vector2(64, 34), Vector2(128, 68))
-		draw_rect(r, col, true)
-		draw_rect(r, OUTLINE, false, 3.0)
-		if board_meat == "salmon":
-			for k in range(3):
-				draw_line(r.position + Vector2(22 + k * 34, 6), r.position + Vector2(12 + k * 34, 62), Color("#FFF5EC", 0.8), 4.0)
-		if chop_count >= 1:
-			draw_line(mc + Vector2(0, -36), mc + Vector2(0, 36), Color("#FFF8EC"), 5.0)
+		var meat_tex := _get_tex("res://assets/textures/food/food_%s.png" % board_meat)
+		if meat_tex != null:
+			var sz := Vector2(175, 175)
+			if chop_count >= 1:
+				# 切 1 刀后微微裂开两半的动效
+				draw_texture_rect(meat_tex, Rect2(mc - sz * 0.5 + Vector2(-8, 0), sz), false)
+				draw_line(mc + Vector2(0, -54), mc + Vector2(0, 54), Color("#FFF8EC"), 5.5)
+			else:
+				draw_texture_rect(meat_tex, Rect2(mc - sz * 0.5, sz), false)
+		else:
+			var col := _meat_color(board_meat)
+			var r := Rect2(mc - Vector2(64, 34), Vector2(128, 68))
+			draw_rect(r, col, true)
+			draw_rect(r, OUTLINE, false, 3.0)
+			if chop_count >= 1:
+				draw_line(mc + Vector2(0, -36), mc + Vector2(0, 36), Color("#FFF8EC"), 5.0)
 
 
 func _draw_cat_bowl(center: Vector2) -> void:
 	# 脚底椭圆阴影
-	draw_set_transform(center + Vector2(0, 44), 0.0, Vector2(1.0, 0.35))
-	draw_circle(Vector2.ZERO, 96.0, Color("#4A3525", 0.16))
+	draw_set_transform(center + Vector2(0, 54), 0.0, Vector2(1.0, 0.34))
+	draw_circle(Vector2.ZERO, 108.0, Color("#4A3525", 0.16))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# 陶瓷碗身与碗口
-	draw_circle(center + Vector2(0, 14), 84.0, Color("#F4B6C2"))
-	draw_arc(center + Vector2(0, 14), 84.0, 0.0, TAU, 36, OUTLINE, 3.0, true)
-	draw_circle(center, 74.0, Color("#FFFBF4"))
-	draw_arc(center, 74.0, 0.0, TAU, 36, OUTLINE, 2.5, true)
+	var bowl_tex := _get_tex("res://assets/textures/props/prop_cat_bowl.png")
+	if bowl_tex != null:
+		var b_sz := Vector2(246, 246)
+		draw_texture_rect(bowl_tex, Rect2(center - b_sz * 0.5 + Vector2(0, 4), b_sz), false)
+	else:
+		draw_circle(center + Vector2(0, 14), 84.0, Color("#F4B6C2"))
+		draw_arc(center + Vector2(0, 14), 84.0, 0.0, TAU, 36, OUTLINE, 3.0, true)
+		draw_circle(center, 74.0, Color("#FFFBF4"))
+		draw_arc(center, 74.0, 0.0, TAU, 36, OUTLINE, 2.5, true)
 
-	# 层叠渲染碗里已放食材
+	# 层叠渲染碗里已放食材（在碗口奶油区域内整齐呈现）
+	var food_center := center + Vector2(0, -14)
 	for idx in range(bowl_items.size()):
 		var item: String = bowl_items[idx]
-		var ang := float(idx) * 1.15
-		var pos := center + Vector2(cos(ang), sin(ang)) * (26.0 if idx > 0 else 0.0)
+		var ang := float(idx) * 1.35
+		var pos := food_center + Vector2(cos(ang) * 28.0, sin(ang) * 16.0) if idx > 0 else food_center
 		match item:
-			"salmon", "chicken", "duck":
-				var mc := _meat_color(item)
-				for k in range(3):
-					var p := pos + Vector2(-14 + k * 14, -8 + (k % 2) * 12)
-					draw_rect(Rect2(p - Vector2(10, 8), Vector2(20, 16)), mc, true)
-					draw_rect(Rect2(p - Vector2(10, 8), Vector2(20, 16)), OUTLINE, false, 2.0)
-			"pumpkin":
-				draw_circle(pos, 18.0, Color("#F2A640"))
-				draw_arc(pos, 18.0, 0.0, TAU, 16, OUTLINE, 2.0, true)
+			"salmon", "chicken", "duck", "pumpkin":
+				var ftex := _get_tex("res://assets/textures/food/food_%s.png" % item)
+				if ftex != null:
+					var fsz := Vector2(72, 72)
+					draw_texture_rect(ftex, Rect2(pos - fsz * 0.5, fsz), false)
+				else:
+					draw_circle(pos, 18.0, _meat_color(item))
+					draw_arc(pos, 18.0, 0.0, TAU, 16, OUTLINE, 2.0, true)
 			"egg_yolk":
-				draw_circle(pos, 16.0, Color("#FFD24C"))
-				draw_arc(pos, 16.0, 0.0, TAU, 16, OUTLINE, 2.0, true)
+				draw_circle(pos, 17.0, Color("#FFD24C"))
+				draw_circle(pos + Vector2(-5, -5), 5.0, Color("#FFF6CC", 0.85))
+				draw_arc(pos, 17.0, 0.0, TAU, 18, OUTLINE, 2.2, true)
 			"carrot":
-				draw_rect(Rect2(pos - Vector2(12, 12), Vector2(24, 24)), Color("#EB6E34"), true)
-				draw_rect(Rect2(pos - Vector2(12, 12), Vector2(24, 24)), OUTLINE, false, 2.0)
+				draw_rect(Rect2(pos - Vector2(13, 13), Vector2(26, 26)), Color("#EB6E34"), true)
+				draw_rect(Rect2(pos - Vector2(13, 13), Vector2(26, 26)), OUTLINE, false, 2.2)
 			"cat_strip":
-				# 肉泥猫条螺旋挤花
 				var spiral := PackedVector2Array()
 				for s in range(28):
 					var t := float(s) / 27.0
 					var a := t * TAU * 2.2
 					var rad := t * 38.0
-					spiral.append(center + Vector2(cos(a) * rad, sin(a) * rad))
-				draw_polyline(spiral, Color("#E7A87C"), 7.0, true)
+					spiral.append(food_center + Vector2(cos(a) * rad, sin(a) * rad * 0.65))
+				draw_polyline(spiral, Color("#E7A87C"), 7.5, true)
 			"freeze_dried":
 				for d in range(6):
-					var dp := center + Vector2(-34 + d * 13, -18 + (d % 3) * 14)
-					draw_rect(Rect2(dp, Vector2(8, 8)), Color("#F5E2C8"), true)
+					var dp := food_center + Vector2(-34 + d * 13, -12 + (d % 3) * 11)
+					draw_rect(Rect2(dp, Vector2(9, 9)), Color("#F5E2C8"), true)
+					draw_rect(Rect2(dp, Vector2(9, 9)), OUTLINE, false, 1.4)
 			"catnip":
 				for n in range(5):
-					var np := center + Vector2(-28 + n * 14, 10 - (n % 2) * 20)
-					draw_circle(np, 6.0, Color("#66B366"))
+					var np := food_center + Vector2(-28 + n * 14, 6 - (n % 2) * 16)
+					draw_circle(np, 6.5, Color("#66B366"))
+					draw_arc(np, 6.5, 0.0, TAU, 12, OUTLINE, 1.4, true)
 
 	# 长按挤猫条实时反馈弧
 	if squeeze_progress > 0.0:
-		draw_arc(center, 88.0, -PI * 0.5, -PI * 0.5 + TAU * squeeze_progress, 24, Color("#E7A87C"), 6.0, true)
+		draw_arc(center, 102.0, -PI * 0.5, -PI * 0.5 + TAU * squeeze_progress, 28, Color("#E7A87C"), 7.0, true)
 
 
 func _meat_color(meat_id: String) -> Color:
@@ -298,4 +325,4 @@ func _meat_color(meat_id: String) -> Color:
 		"salmon": return Color("#F58A6E")
 		"chicken": return Color("#F7E5C8")
 		"duck": return Color("#C97A68")
-		_: return Color("#E7B89C")
+		_: return Color("#F2A640")

@@ -11,13 +11,14 @@ config_version=5
 [application]
 
 config/name="Cat Life Town"
-config/description="横屏 2.5D 等距猫咪综合生活小镇经营手游"
+config/description="竖屏 2.5D 等距猫咪综合生活小镇经营手游"
 run/main_scene="res://world/town_world.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 config/icon="res://icon.svg"
 
 [autoload]
 
+AudioManager="*res://core/audio_manager.gd"
 EconomyManager="*res://core/economy_manager.gd"
 ResidentManager="*res://core/resident_manager.gd"
 GameManager="*res://core/game_manager.gd"
@@ -26,13 +27,13 @@ MiniGameBridge="*res://core/minigame_bridge.gd"
 
 [display]
 
-window/size/viewport_width=1920
-window/size/viewport_height=1080
-window/size/window_width_override=1280
-window/size/window_height_override=720
+window/size/viewport_width=1080
+window/size/viewport_height=1920
+window/size/window_width_override=540
+window/size/window_height_override=960
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/handheld/orientation=4
+window/handheld/orientation=1
 
 [input_devices]
 

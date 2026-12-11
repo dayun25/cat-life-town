@@ -1,13 +1,13 @@
 extends Camera2D
 
-## 横屏 2.5D 触控与鼠标相机（支持单指/左键拖屏、滚轮与双指捏合缩放、点击与拖拽区分）
+## 竖屏 2.5D 触控与鼠标相机（支持单指/左键拖屏、滚轮与双指捏合缩放、点击与拖拽区分）
 
 signal world_tapped(world_pos: Vector2)
 
-@export var min_zoom: float = 0.65
+@export var min_zoom: float = 0.55
 @export var max_zoom: float = 1.65
 @export var drag_threshold_px: float = 14.0
-@export var bounds_rect: Rect2 = Rect2(-950, -120, 1900, 1120)
+@export var bounds_rect: Rect2 = Rect2(-980, -180, 1960, 1340)
 
 var _touches: Dictionary = {} # index -> screen_pos
 var _pinch_start_dist: float = 0.0

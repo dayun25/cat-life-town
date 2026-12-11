@@ -24,9 +24,21 @@ var _shake_timer: float = 0.0
 var _vibe_cd: float = 0.0
 var _clean_pct: float = 0.0
 var _fluff_pct: float = 0.0
+var _tex_cache: Dictionary = {}
 
 const OUTLINE := Color("#4A3525")
 const SNAP_THRESHOLD: float = 0.85
+
+
+func _get_tex(path: String) -> Texture2D:
+	if _tex_cache.has(path):
+		return _tex_cache[path] as Texture2D
+	if ResourceLoader.exists(path):
+		var t := load(path) as Texture2D
+		_tex_cache[path] = t
+		return t
+	_tex_cache[path] = null
+	return null
 
 
 func setup_stray(s_data: SpeciesData) -> void:
@@ -137,6 +149,7 @@ func _apply_tool_at(pos: Vector2, dt: float) -> void:
 	match current_stage:
 		Stage.WET:
 			_spawn_water_drop(pos)
+			AudioManager.play_sfx("water_splash", -5.0, 0.08, 0.34)
 			for s in _spots:
 				if not s["wet"] and (center + s["offset"]).distance_to(pos) <= brush_r:
 					s["wet"] = true
@@ -148,12 +161,15 @@ func _apply_tool_at(pos: Vector2, dt: float) -> void:
 					s["soap"] = true
 					touched_any = true
 					_spawn_bubble(center + s["offset"] + Vector2(randf_range(-16, 16), randf_range(-16, 16)))
+					AudioManager.play_sfx("bubble_pop", -4.0, 0.14, 0.12)
 			if touched_any or center.distance_to(pos) <= 130.0:
 				if _bubbles.size() < 42 and randf() < 0.35:
 					_spawn_bubble(pos + Vector2(randf_range(-18, 18), randf_range(-18, 18)))
+					AudioManager.play_sfx("bubble_pop", -5.0, 0.15, 0.16)
 			_evaluate_soap()
 		Stage.RINSE:
 			_spawn_water_drop(pos)
+			AudioManager.play_sfx("water_splash", -5.0, 0.08, 0.34)
 			for s in _spots:
 				if not s["rinsed"] and (center + s["offset"]).distance_to(pos) <= brush_r:
 					s["rinsed"] = true
@@ -163,8 +179,10 @@ func _apply_tool_at(pos: Vector2, dt: float) -> void:
 				if _bubbles[i]["pos"].distance_to(pos) <= brush_r + 12.0:
 					_bubbles.remove_at(i)
 					touched_any = true
+					AudioManager.play_sfx("bubble_pop", -5.0, 0.16, 0.10)
 			_evaluate_rinse()
 		Stage.DRY:
+			AudioManager.play_sfx("dryer_wind", -4.0, 0.04, 0.42)
 			for s in _spots:
 				if s["dry"] < 1.0 and (center + s["offset"]).distance_to(pos) <= brush_r + 22.0:
 					s["dry"] = minf(1.0, s["dry"] + dt * 2.8)
@@ -242,6 +260,9 @@ func _advance_stage(next_stage: Stage) -> void:
 	current_stage = next_stage
 	_is_dragging = false
 	_spawn_sparkles(_get_cat_center(), 10)
+	AudioManager.play_sfx("stage_sparkle", -2.5, 0.04)
+	if next_stage == Stage.ACCESSORY:
+		AudioManager.play_sfx("cat_happy", -2.0, 0.06)
 	Input.vibrate_handheld(28)
 	stage_completed.emit(finished_idx)
 
@@ -286,17 +307,25 @@ func _draw() -> void:
 		draw_line(Vector2(0, gy), Vector2(size.x, gy), Color("#D2EAE8", 0.55), 1.5)
 
 	var center := _get_cat_center()
+	var tub_tex := _get_tex("res://assets/textures/props/prop_wooden_tub.png")
 
-	# 1. 大木浴盆（后半边）
-	var tub_pos := center + Vector2(0, 74)
-	draw_set_transform(tub_pos, 0.0, Vector2(1.0, 0.36))
-	draw_circle(Vector2.ZERO, 210.0, Color("#C9976B"))
-	draw_arc(Vector2.ZERO, 210.0, 0.0, TAU, 48, OUTLINE, 4.0, true)
-	draw_circle(Vector2.ZERO, 188.0, Color("#98D9EC"))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# 1. 大木浴盆（优先使用正式手绘木浴盆贴图）
+	var tub_pos := center + Vector2(0, 96)
+	if tub_tex != null:
+		draw_set_transform(tub_pos + Vector2(0, 72), 0.0, Vector2(1.0, 0.25))
+		draw_circle(Vector2.ZERO, 240.0, Color("#4A3525", 0.14))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var t_sz := Vector2(540, 390)
+		draw_texture_rect(tub_tex, Rect2(tub_pos - Vector2(t_sz.x * 0.5, t_sz.y * 0.52), t_sz), false)
+	else:
+		draw_set_transform(tub_pos, 0.0, Vector2(1.0, 0.36))
+		draw_circle(Vector2.ZERO, 210.0, Color("#C9976B"))
+		draw_arc(Vector2.ZERO, 210.0, 0.0, TAU, 48, OUTLINE, 4.0, true)
+		draw_circle(Vector2.ZERO, 188.0, Color("#98D9EC"))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# 2. 浴盆里的小猫（随洁净与蓬松度从湿塌塌渐变圆滚滚大毛球！）
-	_draw_grooming_cat(center)
+	# 2. 浴盆里的小猫（正式绘本小猫，随洁净与蓬松度从湿塌塌渐变圆滚滚大毛球！）
+	_draw_grooming_cat(center + Vector2(0, -10))
 
 	# 3. 污渍泥点（冲净阶段后消失）
 	for s in _spots:
@@ -314,11 +343,12 @@ func _draw() -> void:
 		draw_arc(bp, br, 0.0, TAU, 20, Color("#9ACCE0", 0.8), 2.0, true)
 		draw_circle(bp + Vector2(-br * 0.32, -br * 0.32), br * 0.22, Color(1, 1, 1, 0.95))
 
-	# 5. 浴盆前沿遮挡边
-	var front_rect := Rect2(tub_pos + Vector2(-204, 8), Vector2(408, 72))
-	draw_rect(front_rect, Color("#D6A77A"), true)
-	draw_rect(front_rect, OUTLINE, false, 3.5)
-	draw_line(front_rect.position + Vector2(0, 26), front_rect.position + Vector2(front_rect.size.x, 26), Color("#A6784E"), 3.0)
+	# 5. 无浴盆贴图时绘制几何前沿遮挡边
+	if tub_tex == null:
+		var front_rect := Rect2(tub_pos + Vector2(-204, 8), Vector2(408, 72))
+		draw_rect(front_rect, Color("#D6A77A"), true)
+		draw_rect(front_rect, OUTLINE, false, 3.5)
+		draw_line(front_rect.position + Vector2(0, 26), front_rect.position + Vector2(front_rect.size.x, 26), Color("#A6784E"), 3.0)
 
 	# 6. 水滴与星光粒子
 	for d in _water_drops:
@@ -345,71 +375,51 @@ func _draw() -> void:
 func _draw_grooming_cat(center: Vector2) -> void:
 	var primary := species.primary_color if species else Color("#F2A65A")
 	var secondary := species.secondary_color if species else Color("#FFF4E0")
-	# 湿润时颜色略深、略瘦；吹干时变亮变圆蓬松！
 	var is_wet := current_stage == Stage.SOAP or current_stage == Stage.RINSE or (current_stage == Stage.DRY and _fluff_pct < 0.5)
-	var body_col := primary.darkened(0.12) if is_wet else primary
-	var fluff_scale := lerpf(0.90, 1.15, _fluff_pct)
-	var shake_x := sin(_shake_timer * 48.0) * 14.0 if _shake_timer > 0.0 else 0.0
-	var breathe := sin(_anim_t * 2.8) * 3.0
+	var fluff_scale := lerpf(0.90, 1.16, _fluff_pct)
+	var shake_x := sin(_shake_timer * 48.0) * 16.0 if _shake_timer > 0.0 else 0.0
+	var breathe := sin(_anim_t * 2.8) * 3.5
 
-	draw_set_transform(center + Vector2(shake_x, breathe), 0.0, Vector2(fluff_scale, 1.0 + _fluff_pct * 0.08))
+	draw_set_transform(center + Vector2(shake_x, breathe), 0.0, Vector2(fluff_scale, 1.0 + _fluff_pct * 0.09))
 
-	# 吹蓬松后的外圈毛茸茸云朵边
-	if _fluff_pct > 0.35:
-		var puff_r := 32.0 * _fluff_pct
-		for a_idx in range(10):
-			var ang := float(a_idx) * (TAU / 10.0)
-			var pp := Vector2(cos(ang) * 76.0, 18.0 + sin(ang) * 62.0)
-			draw_circle(pp, puff_r, body_col)
-
-	# 身体
-	draw_circle(Vector2(0, 18), 80.0, body_col)
-	draw_circle(Vector2(0, 26), 46.0, secondary)
-	draw_arc(Vector2(0, 18), 80.0, 0.0, TAU, 36, OUTLINE, 3.2, true)
-
-	# 头部与双耳
-	var hp := Vector2(0, -78)
-	var el := PackedVector2Array([hp + Vector2(-62, -16), hp + Vector2(-56, -86), hp + Vector2(-12, -44)])
-	var er := PackedVector2Array([hp + Vector2(62, -16), hp + Vector2(56, -86), hp + Vector2(12, -44)])
-	draw_colored_polygon(el, body_col)
-	draw_colored_polygon(er, body_col)
-	draw_polyline(el + PackedVector2Array([el[0]]), OUTLINE, 3.2, true)
-	draw_polyline(er + PackedVector2Array([er[0]]), OUTLINE, 3.2, true)
-
-	draw_circle(hp, 66.0, body_col)
-	draw_arc(hp, 66.0, 0.0, TAU, 36, OUTLINE, 3.2, true)
-
-	# 表情：洗干净或戴配饰后变成超级开心眯眯眼！
-	if current_stage == Stage.ACCESSORY or current_stage == Stage.DONE:
-		draw_arc(hp + Vector2(-24, -6), 12.0, PI, TAU, 14, OUTLINE, 3.5, true)
-		draw_arc(hp + Vector2(24, -6), 12.0, PI, TAU, 14, OUTLINE, 3.5, true)
-		draw_circle(hp + Vector2(-40, 10), 8.0, Color("#F497A9", 0.72))
-		draw_circle(hp + Vector2(40, 10), 8.0, Color("#F497A9", 0.72))
+	var sp_id := species.species_id if species else "cat_orange"
+	var cat_tex := _get_tex("res://assets/textures/species/%s.png" % sp_id)
+	if cat_tex != null:
+		# 吹蓬松后的柔和光晕毛球氛围
+		if _fluff_pct > 0.45:
+			draw_circle(Vector2(0, -10), 132.0 * _fluff_pct, Color("#FFF8EC", 0.32 * _fluff_pct))
+		var tint := Color(0.86, 0.90, 0.95, 1.0) if is_wet else Color.WHITE
+		var c_sz := Vector2(310, 310)
+		draw_texture_rect(cat_tex, Rect2(-c_sz * 0.5 + Vector2(0, -18), c_sz), false, tint)
+		# 洗净/戴配饰后飘出开心小爱心
+		if current_stage == Stage.ACCESSORY or current_stage == Stage.DONE:
+			for h_idx in range(3):
+				var hy := -125.0 - fmod(_anim_t * 36.0 + h_idx * 26.0, 68.0)
+				var hx := -56.0 + h_idx * 56.0
+				draw_circle(Vector2(hx, hy), 7.5, Color("#F47C98", 0.85))
 	else:
-		draw_circle(hp + Vector2(-24, -6), 7.0, OUTLINE)
-		draw_circle(hp + Vector2(24, -6), 7.0, OUTLINE)
-		draw_circle(hp + Vector2(-26, -8), 2.5, Color.WHITE)
-		draw_circle(hp + Vector2(22, -8), 2.5, Color.WHITE)
+		var body_col := primary.darkened(0.12) if is_wet else primary
+		draw_circle(Vector2(0, 18), 80.0, body_col)
+		draw_circle(Vector2(0, 26), 46.0, secondary)
+		draw_arc(Vector2(0, 18), 80.0, 0.0, TAU, 36, OUTLINE, 3.2, true)
+		var hp := Vector2(0, -78)
+		draw_circle(hp, 66.0, body_col)
+		draw_arc(hp, 66.0, 0.0, TAU, 36, OUTLINE, 3.2, true)
 
-	# 鼻子与小嘴
-	draw_circle(hp + Vector2(0, 8), 5.0, Color("#E88C8C"))
-	draw_arc(hp + Vector2(-8, 16), 8.0, 0.0, PI, 10, OUTLINE, 2.5, true)
-	draw_arc(hp + Vector2(8, 16), 8.0, 0.0, PI, 10, OUTLINE, 2.5, true)
-
-	# 免费小配饰（红领结 / 金铃铛 / 小花瓣）
+	# 免费小配饰（红领结 / 金铃铛 / 小花瓣，精确贴合四足小猫颈部与耳边）
 	match selected_accessory:
 		"bow":
-			var np := Vector2(0, -14)
+			var np := Vector2(38, 28) if cat_tex != null else Vector2(0, -14)
 			draw_colored_polygon(PackedVector2Array([np, np + Vector2(-24, -12), np + Vector2(-24, 12)]), Color("#E65C6E"))
 			draw_colored_polygon(PackedVector2Array([np, np + Vector2(24, -12), np + Vector2(24, 12)]), Color("#E65C6E"))
 			draw_circle(np, 8.0, Color("#C43E52"))
 		"bell":
-			var np := Vector2(0, -12)
-			draw_line(Vector2(-44, -20), Vector2(44, -20), Color("#E65C6E"), 8.0, true)
-			draw_circle(np, 14.0, Color("#FFD24C"))
-			draw_arc(np, 14.0, 0.0, TAU, 18, OUTLINE, 2.5, true)
+			var np := Vector2(44, 34) if cat_tex != null else Vector2(0, -12)
+			draw_line(np + Vector2(-36, -10), np + Vector2(36, -10), Color("#E65C6E"), 7.0, true)
+			draw_circle(np, 13.0, Color("#FFD24C"))
+			draw_arc(np, 13.0, 0.0, TAU, 18, OUTLINE, 2.5, true)
 		"flower":
-			var fp := hp + Vector2(42, -46)
+			var fp := Vector2(82, -104) if cat_tex != null else Vector2(42, -124)
 			for p_idx in range(5):
 				var a := float(p_idx) * (TAU / 5.0)
 				draw_circle(fp + Vector2(cos(a), sin(a)) * 11.0, 9.0, Color("#FFB5C5"))

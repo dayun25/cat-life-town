@@ -1,6 +1,9 @@
 extends Node2D
 
-## 通用 2.5D 动物逛街 Agent（采用部件拼装 + Q 弹补间思路，读取 SpeciesData 驱动）
+## 通用 2.5D 动物逛街 Agent（优先加载正式绘本贴图 + Q 弹补间形变，缺省回退几何绘制）
+## 按 res://assets/textures/species/<species_id>.png 存放贴图即可自动启用。
+
+const TEXTURE_DIR := "res://assets/textures/species/"
 
 var species: SpeciesData
 var astar: AStarGrid2D
@@ -14,9 +17,13 @@ var _anim_time: float = 0.0
 var _facing_dir: float = 1.0
 var _is_moving: bool = false
 
+var _body_pivot: Node2D
+var _sprite: Sprite2D
+var _has_texture: bool = false
+
 var _bubble: Label
 var _bubble_timer: float = 0.0
-const CHAT_LINES: Array[String] = ["喵呜~", "想吃三文鱼!", "呼噜噜", "今天好暖和", "哪里有猫薄荷?"]
+const CHAT_LINES: Array[String] = ["喵呜~", "想吃三文鱼!", "呼噜噜", "今天好暖和", "哪里有猫薄荷?", "鱼干好香~"]
 
 
 func setup(s_data: SpeciesData, grid_astar: AStarGrid2D, road_list: Array[Vector2i], start_cell: Vector2i) -> void:
@@ -27,15 +34,46 @@ func setup(s_data: SpeciesData, grid_astar: AStarGrid2D, road_list: Array[Vector
 	position = IsoGrid.grid_to_world(start_cell)
 	_anim_time = randf() * 6.28
 	_wait_timer = randf_range(0.4, 2.0)
+	_setup_sprite()
 	_create_bubble()
 	queue_redraw()
 
 
+func _setup_sprite() -> void:
+	_has_texture = false
+	if species == null:
+		return
+	var tex_path := "%s%s.png" % [TEXTURE_DIR, species.species_id]
+	if not ResourceLoader.exists(tex_path):
+		return
+	var tex := load(tex_path) as Texture2D
+	if tex == null:
+		return
+
+	if _body_pivot == null:
+		_body_pivot = Node2D.new()
+		add_child(_body_pivot)
+	if _sprite == null:
+		_sprite = Sprite2D.new()
+		_sprite.centered = false
+		_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		_body_pivot.add_child(_sprite)
+
+	_sprite.texture = tex
+	var tex_size := tex.get_size()
+	# 256x256 四足贴图底部留白 12px，将四爪底边中心对齐到脚底锚点 (0, 0)
+	_sprite.offset = Vector2(-tex_size.x * 0.5, -(tex_size.y - 12.0))
+	_sprite.scale = Vector2(0.32, 0.32)
+	_has_texture = true
+
+
 func _create_bubble() -> void:
+	if _bubble != null:
+		return
 	_bubble = Label.new()
 	_bubble.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_bubble.position = Vector2(-60, -82)
-	_bubble.custom_minimum_size = Vector2(120, 22)
+	_bubble.position = Vector2(-65, -86 if _has_texture else -82)
+	_bubble.custom_minimum_size = Vector2(130, 22)
 	_bubble.visible = false
 	_bubble.add_theme_color_override("font_color", Color("#4A3525"))
 	_bubble.add_theme_color_override("font_outline_color", Color("#FFF8EC"))
@@ -75,7 +113,15 @@ func _process(delta: float) -> void:
 		else:
 			position += diff.normalized() * step
 
-	queue_redraw()
+	if _has_texture and _body_pivot != null:
+		var bounce_y: float = -absf(sin(_anim_time * 11.0)) * 5.5 if _is_moving else 0.0
+		var squash: float = 1.0 + (sin(_anim_time * 22.0) * 0.05 if _is_moving else sin(_anim_time * 3.0) * 0.025)
+		var tilt: float = sin(_anim_time * 11.0) * 0.045 if _is_moving else sin(_anim_time * 1.8) * 0.015
+		_body_pivot.position = Vector2(0.0, bounce_y)
+		_body_pivot.scale = Vector2(_facing_dir / squash, squash)
+		_body_pivot.rotation = tilt
+	else:
+		queue_redraw()
 
 
 func _pick_next_destination() -> void:
@@ -103,30 +149,29 @@ func _show_random_chat() -> void:
 func _draw() -> void:
 	if species == null:
 		return
+
+	# 1. 统一脚底椭圆暖棕投影（贴图与兜底绘制共享）
+	draw_set_transform(Vector2(0, -1), 0.0, Vector2(1.22, 0.44))
+	draw_circle(Vector2.ZERO, 22.0 if _has_texture else 18.0, Color("#4A3525", 0.20))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	if _has_texture:
+		return
+
 	var outline := Color("#4A3525")
-	# Q 弹走路弹跳 & 待机呼吸形变
 	var bounce_y: float = -absf(sin(_anim_time * 10.0)) * 7.0 if _is_moving else 0.0
 	var squash: float = 1.0 + (sin(_anim_time * 20.0) * 0.07 if _is_moving else sin(_anim_time * 3.0) * 0.03)
 	var tail_swing: float = sin(_anim_time * 6.0) * 7.0
 
-	# 1. 统一脚底椭圆投影
-	draw_set_transform(Vector2(0, 2), 0.0, Vector2(1.0, 0.5))
-	draw_circle(Vector2.ZERO, 18.0, Color("#4A3525", 0.22))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-	# 2. 身体与头部（支持左右翻转朝向）
 	draw_set_transform(Vector2(0, bounce_y), 0.0, Vector2(_facing_dir / squash, squash))
 
-	# 尾巴
 	draw_line(Vector2(-12, -12), Vector2(-24, -22 + tail_swing), species.primary_color, 6.0, true)
 	draw_line(Vector2(-12, -12), Vector2(-24, -22 + tail_swing), outline, 1.8, true)
 
-	# 圆团身体
 	draw_circle(Vector2(0, -14), 15.0, species.primary_color)
 	draw_circle(Vector2(2, -12), 9.0, species.secondary_color)
 	draw_arc(Vector2(0, -14), 15.0, 0.0, TAU, 24, outline, 2.2, true)
 
-	# 猫咪头部 + 左右耳
 	var head_pos := Vector2(2, -32)
 	var ear_l := PackedVector2Array([head_pos + Vector2(-12, -6), head_pos + Vector2(-10, -21), head_pos + Vector2(-2, -11)])
 	var ear_r := PackedVector2Array([head_pos + Vector2(12, -6), head_pos + Vector2(10, -21), head_pos + Vector2(2, -11)])
@@ -138,9 +183,8 @@ func _draw() -> void:
 	draw_circle(head_pos, 14.0, species.primary_color)
 	draw_arc(head_pos, 14.0, 0.0, TAU, 24, outline, 2.2, true)
 
-	# 可爱五官
-	draw_circle(head_pos + Vector2(-3, -1), 2.1, outline)
-	draw_circle(head_pos + Vector2(6, -1), 2.1, outline)
-	draw_circle(head_pos + Vector2(1.5, 2.5), 1.6, Color("#E88C8C"))
+	draw_circle(head_pos + Vector2(4, -2), 2.2, outline)
+	draw_circle(head_pos + Vector2(10, -2), 2.2, outline)
+	draw_circle(head_pos + Vector2(7, 2), 1.8, Color("#E88C8C"))
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

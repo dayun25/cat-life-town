@@ -14,7 +14,7 @@ script = ExtResource("2_ground")
 y_sort_enabled = true
 
 [node name="TownCamera" type="Camera2D" parent="."]
-zoom = Vector2(1.1, 1.1)
+zoom = Vector2(0.85, 0.85)
 script = ExtResource("3_camera")
 
 [node name="HUD" type="CanvasLayer" parent="."]
@@ -23,52 +23,61 @@ script = ExtResource("3_camera")
 anchors_preset = 10
 anchor_right = 1.0
 offset_left = 24.0
-offset_top = 18.0
+offset_top = 28.0
 offset_right = -24.0
-offset_bottom = 78.0
+offset_bottom = 136.0
 grow_horizontal = 2
 
 [node name="HBox" type="HBoxContainer" parent="HUD/TopBar"]
 layout_mode = 2
+theme_override_constants/separation = 14
 alignment = 1
 
 [node name="ResourceLabel" type="Label" parent="HUD/TopBar/HBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
-text = "小鱼干: 300 | 鲜鱼: 12 | 繁荣度: 10 | 猫咪居民: 3"
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 26
+text = "小鱼干: 300  |  鲜鱼: 12\n繁荣度: 10  |  猫咪居民: 3"
+horizontal_alignment = 1
+vertical_alignment = 1
 
 [node name="ToastLabel" type="Label" parent="HUD"]
 visible = false
-anchors_preset = 5
-anchor_left = 0.5
-anchor_right = 0.5
-offset_left = -460.0
-offset_top = 92.0
-offset_right = 460.0
-offset_bottom = 132.0
+anchors_preset = 10
+anchor_right = 1.0
+offset_left = 28.0
+offset_top = 152.0
+offset_right = -28.0
+offset_bottom = 232.0
 grow_horizontal = 2
 theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
 theme_override_colors/font_outline_color = Color(1, 0.97, 0.92, 1)
 theme_override_constants/outline_size = 6
-theme_override_font_sizes/font_size = 22
+theme_override_font_sizes/font_size = 25
 horizontal_alignment = 1
+autowrap_mode = 3
 
 [node name="BottomBar" type="PanelContainer" parent="HUD"]
 anchors_preset = 12
 anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 24.0
-offset_top = -94.0
-offset_right = -24.0
-offset_bottom = -18.0
+offset_left = 20.0
+offset_top = -268.0
+offset_right = -20.0
+offset_bottom = -24.0
 grow_horizontal = 2
 grow_vertical = 0
 
-[node name="HBox" type="HBoxContainer" parent="HUD/BottomBar"]
+[node name="VBox" type="VBoxContainer" parent="HUD/BottomBar"]
 layout_mode = 2
-theme_override_constants/separation = 16
-alignment = 1
+theme_override_constants/separation = 12
+
+[node name="BuildGrid" type="GridContainer" parent="HUD/BottomBar/VBox"]
+layout_mode = 2
+theme_override_constants/h_separation = 12
+theme_override_constants/v_separation = 12
+columns = 2
 
 [node name="MinigameLayer" type="CanvasLayer" parent="."]
 layer = 10

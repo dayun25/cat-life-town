@@ -68,6 +68,8 @@ func _on_stage_completed(finished_stage_idx: int) -> void:
 
 
 func _pick_accessory(acc_id: String, acc_cn: String) -> void:
+	AudioManager.play_sfx("cat_happy", -1.0, 0.06)
+	AudioManager.play_sfx("stage_sparkle", -2.0, 0.03)
 	_stage.set_accessory(acc_id)
 	_acc_row.visible = false
 	_adopt_btn.visible = true
@@ -77,6 +79,7 @@ func _pick_accessory(acc_id: String, acc_cn: String) -> void:
 
 
 func _on_adopt_confirmed() -> void:
+	AudioManager.play_sfx("coin_earn", -1.5, 0.04)
 	var res := MiniGameResult.new()
 	res.building_id = "shop_grooming"
 	res.completed = true

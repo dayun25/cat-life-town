@@ -26,43 +26,48 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 24.0
-offset_top = 16.0
+offset_top = 28.0
 offset_right = -24.0
-offset_bottom = -16.0
+offset_bottom = -28.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 14
+theme_override_constants/separation = 16
 
 [node name="TopBar" type="HBoxContainer" parent="RootVBox"]
-custom_minimum_size = Vector2(0, 56)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 theme_override_constants/separation = 14
 
 [node name="BackBtn" type="Button" parent="RootVBox/TopBar"]
-custom_minimum_size = Vector2(140, 48)
+custom_minimum_size = Vector2(170, 68)
 layout_mode = 2
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 24
 text = "← 回小镇"
 
-[node name="StatusLabel" type="Label" parent="RootVBox/TopBar"]
+[node name="Spacer" type="Control" parent="RootVBox/TopBar"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
+
+[node name="UpgradeBtn" type="Button" parent="RootVBox/TopBar"]
+custom_minimum_size = Vector2(390, 68)
+layout_mode = 2
 theme_override_font_sizes/font_size = 22
+text = "升级 Lv.2 (300): 4格烤架"
+
+[node name="StatusLabel" type="Label" parent="RootVBox"]
+custom_minimum_size = Vector2(0, 60)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
+theme_override_font_sizes/font_size = 25
 text = "炙烤小鱼干摊 Lv.1 | 倒计时: 45s"
 horizontal_alignment = 1
 vertical_alignment = 1
-
-[node name="UpgradeBtn" type="Button" parent="RootVBox/TopBar"]
-custom_minimum_size = Vector2(280, 48)
-layout_mode = 2
-theme_override_font_sizes/font_size = 18
-text = "升级 Lv.2 (300): 4格烤架"
+autowrap_mode = 3
 
 [node name="CustomerRow" type="HBoxContainer" parent="RootVBox"]
-custom_minimum_size = Vector2(0, 120)
+custom_minimum_size = Vector2(0, 170)
 layout_mode = 2
-theme_override_constants/separation = 16
+theme_override_constants/separation = 14
 
 [node name="Cust1" type="PanelContainer" parent="RootVBox/CustomerRow"]
 layout_mode = 2
@@ -70,16 +75,18 @@ size_flags_horizontal = 3
 
 [node name="VBox" type="VBoxContainer" parent="RootVBox/CustomerRow/Cust1"]
 layout_mode = 2
+theme_override_constants/separation = 10
 alignment = 1
 
 [node name="OrderLabel" type="Label" parent="RootVBox/CustomerRow/Cust1/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 21
+theme_override_font_sizes/font_size = 23
 text = "等待顾客..."
 horizontal_alignment = 1
+autowrap_mode = 3
 
 [node name="PatienceBar" type="ProgressBar" parent="RootVBox/CustomerRow/Cust1/VBox"]
-custom_minimum_size = Vector2(0, 22)
+custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
 max_value = 17.0
 show_percentage = false
@@ -90,16 +97,18 @@ size_flags_horizontal = 3
 
 [node name="VBox" type="VBoxContainer" parent="RootVBox/CustomerRow/Cust2"]
 layout_mode = 2
+theme_override_constants/separation = 10
 alignment = 1
 
 [node name="OrderLabel" type="Label" parent="RootVBox/CustomerRow/Cust2/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 21
+theme_override_font_sizes/font_size = 23
 text = "等待顾客..."
 horizontal_alignment = 1
+autowrap_mode = 3
 
 [node name="PatienceBar" type="ProgressBar" parent="RootVBox/CustomerRow/Cust2/VBox"]
-custom_minimum_size = Vector2(0, 22)
+custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
 max_value = 17.0
 show_percentage = false
@@ -110,26 +119,29 @@ size_flags_horizontal = 3
 
 [node name="VBox" type="VBoxContainer" parent="RootVBox/CustomerRow/Cust3"]
 layout_mode = 2
+theme_override_constants/separation = 10
 alignment = 1
 
 [node name="OrderLabel" type="Label" parent="RootVBox/CustomerRow/Cust3/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 21
+theme_override_font_sizes/font_size = 23
 text = "等待顾客..."
 horizontal_alignment = 1
+autowrap_mode = 3
 
 [node name="PatienceBar" type="ProgressBar" parent="RootVBox/CustomerRow/Cust3/VBox"]
-custom_minimum_size = Vector2(0, 22)
+custom_minimum_size = Vector2(0, 26)
 layout_mode = 2
 max_value = 17.0
 show_percentage = false
 
 [node name="MischiefBtn" type="Button" parent="RootVBox"]
 visible = false
-custom_minimum_size = Vector2(0, 62)
+custom_minimum_size = Vector2(0, 96)
 layout_mode = 2
-theme_override_font_sizes/font_size = 23
+theme_override_font_sizes/font_size = 26
 text = "【捣蛋警报】奶牛猫正在推盘子！快点接住！"
+autowrap_mode = 3
 
 [node name="GrillGrid" type="GridContainer" parent="RootVBox"]
 layout_mode = 2
@@ -149,11 +161,11 @@ layout_mode = 2
 [node name="SlotBtn" type="Button" parent="RootVBox/GrillGrid/Slot1/VBox"]
 layout_mode = 2
 size_flags_vertical = 3
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 28
 text = "空烤架"
 
 [node name="CookBar" type="ProgressBar" parent="RootVBox/GrillGrid/Slot1/VBox"]
-custom_minimum_size = Vector2(0, 22)
+custom_minimum_size = Vector2(0, 28)
 layout_mode = 2
 show_percentage = false
 
@@ -168,11 +180,11 @@ layout_mode = 2
 [node name="SlotBtn" type="Button" parent="RootVBox/GrillGrid/Slot2/VBox"]
 layout_mode = 2
 size_flags_vertical = 3
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 28
 text = "空烤架"
 
 [node name="CookBar" type="ProgressBar" parent="RootVBox/GrillGrid/Slot2/VBox"]
-custom_minimum_size = Vector2(0, 22)
+custom_minimum_size = Vector2(0, 28)
 layout_mode = 2
 show_percentage = false
 
@@ -187,11 +199,11 @@ layout_mode = 2
 [node name="SlotBtn" type="Button" parent="RootVBox/GrillGrid/Slot3/VBox"]
 layout_mode = 2
 size_flags_vertical = 3
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 28
 text = "🔒 Lv.2 解锁"
 
 [node name="CookBar" type="ProgressBar" parent="RootVBox/GrillGrid/Slot3/VBox"]
-custom_minimum_size = Vector2(0, 22)
+custom_minimum_size = Vector2(0, 28)
 layout_mode = 2
 show_percentage = false
 
@@ -206,34 +218,37 @@ layout_mode = 2
 [node name="SlotBtn" type="Button" parent="RootVBox/GrillGrid/Slot4/VBox"]
 layout_mode = 2
 size_flags_vertical = 3
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 28
 text = "🔒 Lv.2 解锁"
 
 [node name="CookBar" type="ProgressBar" parent="RootVBox/GrillGrid/Slot4/VBox"]
-custom_minimum_size = Vector2(0, 22)
+custom_minimum_size = Vector2(0, 28)
 layout_mode = 2
 show_percentage = false
 
 [node name="TipLabel" type="Label" parent="RootVBox"]
+custom_minimum_size = Vector2(0, 62)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 24
 text = "提示：点击空烤架放鱼，熟了及时翻面！"
 horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
 
 [node name="BottomBar" type="HBoxContainer" parent="RootVBox"]
-custom_minimum_size = Vector2(0, 68)
+custom_minimum_size = Vector2(0, 102)
 layout_mode = 2
-theme_override_constants/separation = 20
+theme_override_constants/separation = 16
 
 [node name="PutFishBtn" type="Button" parent="RootVBox/BottomBar"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 23
+theme_override_font_sizes/font_size = 26
 text = "一键放生鱼上烤架"
 
 [node name="SeasonBtn" type="Button" parent="RootVBox/BottomBar"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 23
+theme_override_font_sizes/font_size = 26
 text = "给原味熟鱼撒海苔"

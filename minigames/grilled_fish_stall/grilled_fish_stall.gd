@@ -20,10 +20,13 @@ var _combo: int = 0
 var _slots: Array[Dictionary] = []
 var _slot_buttons: Array[Button] = []
 var _slot_bars: Array[ProgressBar] = []
+var _fish_icon: Texture2D
+var _cat_icons: Dictionary = {}
 
 # 3 位排队顾客
 var _customers: Array[Dictionary] = []
 var _cust_labels: Array[Label] = []
+var _cust_avatars: Array[TextureRect] = []
 var _cust_bars: Array[ProgressBar] = []
 var _spawn_cust_timer: float = 0.8
 
@@ -33,7 +36,7 @@ var _mischief_type: String = ""
 var _mischief_timer: float = 0.0
 var _next_mischief_cd: float = 8.5
 
-@onready var _status_label: Label = $RootVBox/TopBar/StatusLabel
+@onready var _status_label: Label = $RootVBox/StatusLabel
 @onready var _upgrade_btn: Button = $RootVBox/TopBar/UpgradeBtn
 @onready var _back_btn: Button = $RootVBox/TopBar/BackBtn
 @onready var _tip_label: Label = $RootVBox/TipLabel
@@ -49,8 +52,24 @@ func _ready() -> void:
 	_put_fish_btn.pressed.connect(_on_quick_put_fish)
 	_season_btn.pressed.connect(_on_season_ready_fish)
 
+	if ResourceLoader.exists("res://assets/textures/food/fish_grilled_gold.png"):
+		_fish_icon = load("res://assets/textures/food/fish_grilled_gold.png") as Texture2D
+
+	for sp_id in ["cat_orange", "cat_ragdoll", "cat_calico", "cat_tuxedo", "cat_bsh", "cat_ash"]:
+		var p := "res://assets/textures/species/%s.png" % sp_id
+		if ResourceLoader.exists(p):
+			_cat_icons[sp_id] = load(p) as Texture2D
+
 	for i in range(3):
 		var c_box := $RootVBox/CustomerRow.get_child(i)
+		var vbox := c_box.get_node("VBox") as VBoxContainer
+		var avatar := TextureRect.new()
+		avatar.custom_minimum_size = Vector2(72, 64)
+		avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		vbox.add_child(avatar)
+		vbox.move_child(avatar, 0)
+		_cust_avatars.append(avatar)
 		_cust_labels.append(c_box.get_node("VBox/OrderLabel"))
 		_cust_bars.append(c_box.get_node("VBox/PatienceBar"))
 
@@ -58,6 +77,8 @@ func _ready() -> void:
 		var g_box := $RootVBox/GrillGrid.get_child(i)
 		var btn: Button = g_box.get_node("VBox/SlotBtn")
 		var bar: ProgressBar = g_box.get_node("VBox/CookBar")
+		btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 		var idx := i
 		btn.pressed.connect(func(): _on_slot_pressed(idx))
 		_slot_buttons.append(btn)
@@ -136,14 +157,18 @@ func _update_grill(delta: float) -> void:
 						# Lv.3 自动翻鱼架！
 						s["state"] = SlotState.COOK_B
 						s["timer"] = 0.0
+						AudioManager.play_sfx("grill_flip", -3.0, 0.08, 0.12)
 						_tip_label.text = "自动翻鱼架啪地翻面成功！"
 					else:
 						s["state"] = SlotState.FLIP_READY
+						if _shop_level >= 2:
+							AudioManager.play_sfx("mischief_alert", -6.0, 0.05, 0.35)
 			SlotState.FLIP_READY:
 				s["timer"] += delta
 				if s["timer"] >= BURN_TIME:
 					s["state"] = SlotState.BURNT
 					_combo = 0
+					AudioManager.play_sfx("cat_grumpy", -3.0, 0.08, 0.25)
 					_tip_label.text = "哎呀！第 %d 格小鱼烤焦冒黑烟了，快点丢掉！" % (i + 1)
 			SlotState.COOK_B:
 				s["timer"] += delta
@@ -201,6 +226,7 @@ func _update_mischief(delta: float) -> void:
 			_mischief_timer = 3.6
 			_next_mischief_cd = randf_range(9.5, 13.0)
 			_mischief_btn.visible = true
+			AudioManager.play_sfx("mischief_alert", -1.5, 0.04)
 			Input.vibrate_handheld(25)
 
 
@@ -211,6 +237,8 @@ func _on_mischief_tapped() -> void:
 	_mischief_btn.visible = false
 	var bonus := 20 if _mischief_type == "tuxedo" else 15
 	_total_coins += bonus
+	AudioManager.play_sfx("coin_earn", -1.0, 0.05)
+	AudioManager.play_sfx("cat_happy", -3.0, 0.10)
 	Input.vibrate_handheld(20)
 	if _mischief_type == "tuxedo":
 		_tip_label.text = "神反应！稳稳接住奶牛猫推出来的盘子！彩蛋 +%d 小鱼干！" % bonus
@@ -231,6 +259,7 @@ func _on_season_ready_fish() -> void:
 		if _slots[i]["state"] == SlotState.READY_PLAIN:
 			_slots[i]["state"] = SlotState.READY_SEAWEED
 			_slots[i]["timer"] = COOK_TIME
+			AudioManager.play_sfx("bowl_plop", -2.5, 0.08)
 			Input.vibrate_handheld(15)
 			_tip_label.text = "第 %d 格撒上香脆海苔！点击即可出餐！" % (i + 1)
 			_refresh_slots_ui()
@@ -252,6 +281,7 @@ func _on_slot_pressed(idx: int) -> void:
 		SlotState.FLIP_READY:
 			s["state"] = SlotState.COOK_B
 			s["timer"] = 0.0
+			AudioManager.play_sfx("grill_flip", -1.5, 0.08)
 			Input.vibrate_handheld(18)
 			_tip_label.text = "漂亮翻面！烤完 B 面就能出锅！"
 		SlotState.COOK_B:
@@ -279,6 +309,7 @@ func _on_slot_pressed(idx: int) -> void:
 func _start_cooking_slot(idx: int) -> void:
 	_slots[idx]["state"] = SlotState.COOK_A
 	_slots[idx]["timer"] = 0.0
+	AudioManager.play_sfx("grill_sizzle", -2.5, 0.08, 0.15)
 	Input.vibrate_handheld(12)
 	_refresh_slots_ui()
 
@@ -308,6 +339,7 @@ func _serve_matching_customer(is_seaweed: bool) -> bool:
 	_combo += 1
 	var reward := (38 if is_seaweed else 30) + mini(_combo * 4, 24)
 	_total_coins += reward
+	AudioManager.play_sfx("coin_earn", -1.5, 0.06)
 	Input.vibrate_handheld(22)
 	_tip_label.text = "出餐成功！连击 x%d，+%d 小鱼干！" % [_combo, reward]
 	_refresh_customers_ui()
@@ -315,12 +347,21 @@ func _serve_matching_customer(is_seaweed: bool) -> bool:
 
 
 func _spawn_customer_in_slot(idx: int) -> void:
-	var names := ["大橘", "布偶", "三花", "奶牛猫", "英短", "美短"]
+	var pool: Array[Dictionary] = [
+		{"id": "cat_orange", "name": "大橘"},
+		{"id": "cat_ragdoll", "name": "布偶"},
+		{"id": "cat_calico", "name": "三花"},
+		{"id": "cat_tuxedo", "name": "奶牛猫"},
+		{"id": "cat_bsh", "name": "英短"},
+		{"id": "cat_ash", "name": "美短"},
+	]
+	var pick: Dictionary = pool[randi() % pool.size()]
 	var wants_sw := randf() < 0.45
 	_customers[idx] = {
 		"active": true,
 		"wants_seaweed": wants_sw,
-		"name": names[randi() % names.size()],
+		"species_id": str(pick["id"]),
+		"name": str(pick["name"]),
 		"patience": 17.0,
 		"max_patience": 17.0,
 	}
@@ -336,6 +377,7 @@ func _on_upgrade_pressed() -> void:
 					_slots[i]["state"] = SlotState.EMPTY
 		_refresh_upgrade_button()
 		_refresh_slots_ui()
+		AudioManager.play_sfx("build_place", -1.0, 0.03)
 		Input.vibrate_handheld(35)
 		_tip_label.text = "升级成功！炙烤小鱼干摊已升至 Lv.%d！" % _shop_level
 	else:
@@ -364,57 +406,77 @@ func _refresh_slots_ui() -> void:
 		var bar := _slot_bars[i]
 		match s["state"]:
 			SlotState.LOCKED:
+				btn.icon = null
 				btn.text = "🔒 Lv.2 解锁"
 				bar.value = 0
 			SlotState.EMPTY:
+				btn.icon = null
 				btn.text = "空烤架\n(点击放生鱼)"
 				bar.value = 0
 			SlotState.COOK_A:
+				btn.icon = _fish_icon
+				btn.modulate = Color(0.92, 0.96, 1.0, 1.0)
 				btn.text = "A 面烤制中..."
 				bar.max_value = COOK_TIME
 				bar.value = s["timer"]
 			SlotState.FLIP_READY:
+				btn.icon = _fish_icon
+				btn.modulate = Color(1.05, 0.96, 0.78, 1.0)
 				btn.text = "金黄! 点击翻面!"
 				bar.max_value = BURN_TIME - COOK_TIME
 				bar.value = s["timer"] - COOK_TIME
 			SlotState.COOK_B:
+				btn.icon = _fish_icon
+				btn.modulate = Color(1.0, 0.94, 0.85, 1.0)
 				btn.text = "B 面滋滋冒油..."
 				bar.max_value = COOK_TIME
 				bar.value = s["timer"]
 			SlotState.READY_PLAIN:
+				btn.icon = _fish_icon
+				btn.modulate = Color(1.0, 1.0, 0.92, 1.0)
 				btn.text = "原味熟透!\n(点此出餐)"
 				bar.max_value = BURN_TIME
 				bar.value = BURN_TIME
 			SlotState.READY_SEAWEED:
+				btn.icon = _fish_icon
+				btn.modulate = Color(0.86, 1.0, 0.86, 1.0)
 				btn.text = "海苔秘制熟透!\n(点此出餐)"
 				bar.max_value = BURN_TIME
 				bar.value = BURN_TIME
 			SlotState.BURNT:
+				btn.icon = _fish_icon
+				btn.modulate = Color(0.55, 0.50, 0.48, 1.0)
 				btn.text = "烤焦冒烟!\n(点击丢弃)"
 				bar.value = 0
+		if s["state"] == SlotState.LOCKED or s["state"] == SlotState.EMPTY:
+			btn.modulate = Color.WHITE
 
 
 func _refresh_customers_ui() -> void:
 	for i in range(3):
 		var c: Dictionary = _customers[i]
 		if not c["active"]:
+			_cust_avatars[i].texture = null
 			_cust_labels[i].text = "等待下一只小猫..."
 			_cust_bars[i].value = 0
 		else:
+			var sp_id: String = str(c.get("species_id", "cat_orange"))
+			_cust_avatars[i].texture = _cat_icons.get(sp_id) as Texture2D
 			var want := "【海苔烤鱼】" if c["wants_seaweed"] else "【原味烤鱼】"
-			_cust_labels[i].text = "%s 想要: %s" % [c["name"], want]
+			_cust_labels[i].text = "%s\n%s" % [c["name"], want]
 			_cust_bars[i].max_value = c["max_patience"]
 			_cust_bars[i].value = c["patience"]
 
 
 func _refresh_hud() -> void:
-	_status_label.text = "炙烤小鱼干摊 Lv.%d  |  倒计时: %02ds  |  已出餐: %d  |  连击: x%d  |  本局: +%d" % [
+	_status_label.text = "炙烤小鱼干摊 Lv.%d  |  倒计时: %02ds\n已出餐: %d  |  连击: x%d  |  本局: +%d" % [
 		_shop_level, ceili(_time_left), _served_count, _combo, _total_coins
 	]
 
 
 func _finish_shift() -> void:
 	_running = false
+	AudioManager.play_sfx("stage_sparkle", -1.0, 0.02)
 	var res := MiniGameResult.new()
 	res.building_id = "shop_grilled_fish"
 	res.completed = true
