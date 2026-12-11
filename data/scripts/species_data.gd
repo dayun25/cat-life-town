@@ -14,3 +14,4 @@ extends Resource
 @export var dislike_reaction: String = "bury_poop"
 @export var talent_shop_id: String = "grilled_fish_stall"
 @export var talent_bonus: float = 0.15
+@export var personality: String = ""
