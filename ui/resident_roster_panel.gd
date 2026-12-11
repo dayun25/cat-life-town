@@ -57,8 +57,25 @@ func _get_species_tex(species_id: String) -> Texture2D:
 		var tex := load(path) as Texture2D
 		_tex_cache[species_id] = tex
 		return tex
+	var pack_tex := PackLoader.get_texture(species_id)
+	if pack_tex != null:
+		_tex_cache[species_id] = pack_tex
+		return pack_tex
 	_tex_cache[species_id] = null
 	return null
+
+
+func _get_active_work_sites() -> Array[Dictionary]:
+	var sites: Array[Dictionary] = []
+	for s in WORK_SITES:
+		sites.append(s)
+	for b_data in PackLoader.get_unlocked_pack_buildings():
+		if b_data.category == "shop" or b_data.category == "producer":
+			var short_n: String = b_data.display_name
+			if short_n.length() > 5:
+				short_n = short_n.substr(0, 5)
+			sites.append({"id": b_data.building_id, "name": b_data.display_name, "short": short_n})
+	return sites
 
 
 func _make_box(bg: Color, border: Color, border_w: int = 2, radius: int = 16, pad_h: float = 14.0, pad_v: float = 12.0) -> StyleBoxFlat:
@@ -180,7 +197,8 @@ func _refresh_content() -> void:
 	for child in _summary_grid.get_children():
 		child.queue_free()
 
-	for site in WORK_SITES:
+	var active_sites: Array[Dictionary] = _get_active_work_sites()
+	for site in active_sites:
 		var bid: String = str(site["id"])
 		var bname: String = str(site["short"])
 		var assigned: SpeciesData = ResidentManager.get_assigned_species(bid)
@@ -293,7 +311,8 @@ func _build_species_card(sp: SpeciesData) -> Control:
 		btn_grid.add_theme_constant_override("v_separation", 8)
 		info_vbox.add_child(btn_grid)
 
-		for site in WORK_SITES:
+		var active_sites: Array[Dictionary] = _get_active_work_sites()
+		for site in active_sites:
 			var bid: String = str(site["id"])
 			var short_name: String = str(site["short"])
 			var is_match: bool = sp.talent_shop_id == bid
@@ -349,7 +368,8 @@ func _on_assign_button_pressed(bid: String, sid: String, site_name: String, cat_
 
 
 func _get_work_site_name(building_id: String) -> String:
-	for site in WORK_SITES:
+	var active_sites: Array[Dictionary] = _get_active_work_sites()
+	for site in active_sites:
 		if str(site["id"]) == building_id:
 			return str(site["name"])
 	if GameManager.building_catalog.has(building_id):

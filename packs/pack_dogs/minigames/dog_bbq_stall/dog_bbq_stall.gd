@@ -44,6 +44,7 @@ var _earned_preview: int = 0
 
 
 func _ready() -> void:
+	SafeAreaHelper.apply_to_control($RootVBox, 24.0, 28.0, -24.0, -28.0)
 	_back_btn.pressed.connect(_on_back_pressed)
 	_fan_btn.button_down.connect(_on_fan_down)
 	_fan_btn.button_up.connect(_on_fan_up)

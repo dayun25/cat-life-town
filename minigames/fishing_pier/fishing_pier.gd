@@ -111,6 +111,7 @@ var _last_nudge_msec: int = 0
 
 
 func _ready() -> void:
+	SafeAreaHelper.apply_to_control($RootVBox, 24.0, 28.0, -24.0, -28.0)
 	_apply_storybook_styles()
 	_back_btn.pressed.connect(_on_back_pressed)
 	_action_btn.button_down.connect(_on_action_btn_down)
