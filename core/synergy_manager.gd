@@ -1,12 +1,16 @@
 extends Node
 
 ## 建筑邻接商圈加成引擎（Autoload: SynergyManager）
-## 负责扫描已放置建筑与中央广场鱼形喷泉 (6, 6)，计算 5 套商圈组合加成、收益乘区聚合以及建造/移动实时预览。
+## 负责扫描已放置建筑与固定地形锚点（中央喷泉、北坡风车、汪汪飞盘广场、天然热泉眼），
+## 计算 8 套商圈组合加成、全城地标区全局倍率以及建造/移动实时预览。
 
 signal synergies_updated()
 
-const FOUNTAIN_CELL := Vector2i(6, 6)
-const SYNERGY_RANGE: int = 3
+const FOUNTAIN_CELL := Vector2i(14, 14)
+const WINDMILL_CELL := Vector2i(14, 7)
+const DOG_PLAZA_CELL := Vector2i(26, 14)
+const HOT_SPRING_CELL := Vector2i(2, 12)
+const SYNERGY_RANGE: int = 4
 const MAX_MULTIPLIER: float = 2.0
 
 const COMBO_DEFS: Dictionary = {
@@ -15,21 +19,21 @@ const COMBO_DEFS: Dictionary = {
 		"name": "鲜味直达",
 		"bonus": 0.15,
 		"desc": "邻近钓鱼码头，餐饮收益 +15%",
-		"hint": "靠近「钓鱼码头」3 格内可激活【鲜味直达 +15%】",
+		"hint": "靠近「钓鱼码头」4 格内可激活【鲜味直达 +15%】",
 	},
 	"farm_fresh": {
 		"id": "farm_fresh",
 		"name": "田园现采",
 		"bonus": 0.15,
 		"desc": "邻近暖阳小菜园，菜谱小费 +15%",
-		"hint": "周边 3 格内建造「暖阳小菜园」可激活【田园现采 +15%】",
+		"hint": "周边 4 格内建造「暖阳小菜园」可激活【田园现采 +15%】",
 	},
 	"popular_plaza": {
 		"id": "popular_plaza",
 		"name": "人气商圈",
 		"bonus": 0.12,
 		"desc": "邻近猫爬架广场或中央鱼形喷泉，营业额 +12%",
-		"hint": "周边 3 格内放置「猫爬架广场」或靠近中央喷泉可激活【人气商圈 +12%】",
+		"hint": "周边 4 格内放置「猫爬架广场」或靠近中央喷泉可激活【人气商圈 +12%】",
 	},
 	"cozy_corner": {
 		"id": "cozy_corner",
@@ -43,7 +47,28 @@ const COMBO_DEFS: Dictionary = {
 		"name": "夜市烧烤一条街",
 		"bonus": 0.25,
 		"desc": "烤鱼摊与汪汪大骨头烧烤摊相邻，双店收益各 +25%",
-		"hint": "周边 3 格内建造「汪汪大骨头烧烤摊」可激活【夜市烧烤一条街 +25%】",
+		"hint": "周边 4 格内建造「汪汪大骨头烧烤摊」可激活【夜市烧烤一条街 +25%】",
+	},
+	"windmill_harvest": {
+		"id": "windmill_harvest",
+		"name": "田园风车",
+		"bonus": 0.20,
+		"desc": "邻近北坡山坡风车水塔，田园/民宅与猫饭馆效率 +20%",
+		"hint": "靠近北坡「山坡风车水塔」4 格内可激活【田园风车 +20%】",
+	},
+	"dog_frisbee_plaza": {
+		"id": "dog_frisbee_plaza",
+		"name": "汪汪人气",
+		"bonus": 0.20,
+		"desc": "邻近汪汪飞盘广场，周边店铺营业额 +20%",
+		"hint": "靠近「汪汪飞盘广场」4 格内可激活【汪汪人气 +20%】",
+	},
+	"hot_spring_spa": {
+		"id": "hot_spring_spa",
+		"name": "热泉疗愈",
+		"bonus": 0.25,
+		"desc": "邻近天然露天热泉眼，温泉/洗护/按摩收益 +25%",
+		"hint": "靠近「天然露天热泉眼」4 格内可激活【热泉疗愈 +25%】",
 	},
 }
 
@@ -58,10 +83,18 @@ func _ready() -> void:
 			GameManager.building_registered.connect(_on_building_registered)
 		if not GameManager.placed_buildings.is_empty():
 			recalculate(GameManager.placed_buildings)
+	if is_instance_valid(PackLoader):
+		if not PackLoader.pack_unlocked.is_connected(_on_pack_unlocked):
+			PackLoader.pack_unlocked.connect(_on_pack_unlocked)
 
 
 func _on_building_registered(_instance: Dictionary) -> void:
 	recalculate(GameManager.placed_buildings)
+
+
+func _on_pack_unlocked(_pack_id: String) -> void:
+	if is_instance_valid(GameManager):
+		recalculate(GameManager.placed_buildings)
 
 
 func recalculate(placed_buildings: Array[Dictionary]) -> void:
@@ -118,6 +151,16 @@ func get_best_multiplier_for_building_id(building_id: String) -> float:
 	return best
 
 
+func get_global_district_multiplier(is_night: bool) -> float:
+	var mult: float = 1.0
+	if is_instance_valid(GameManager):
+		if is_night and "south_lighthouse" in GameManager.unlocked_districts:
+			mult *= 1.20
+		if "sakura_shrine" in GameManager.unlocked_districts:
+			mult *= 1.15
+	return mult
+
+
 func preview_synergies_at(
 	building_id: String,
 	candidate_cell: Vector2i,
@@ -137,15 +180,19 @@ func get_potential_synergies_for(building_id: String, origin_cell: Vector2i) -> 
 
 	var applicable_ids: Array[String] = []
 	if building_id == "shop_cat_meal":
-		applicable_ids = ["fresh_direct", "farm_fresh", "popular_plaza"]
+		applicable_ids = ["fresh_direct", "farm_fresh", "popular_plaza", "windmill_harvest", "dog_frisbee_plaza"]
 	elif building_id == "shop_grilled_fish":
-		applicable_ids = ["bbq_street", "fresh_direct", "popular_plaza"]
+		applicable_ids = ["bbq_street", "fresh_direct", "popular_plaza", "dog_frisbee_plaza"]
 	elif building_id == "shop_grooming":
-		applicable_ids = ["cozy_corner", "popular_plaza"]
+		applicable_ids = ["cozy_corner", "popular_plaza", "hot_spring_spa", "dog_frisbee_plaza"]
 	elif building_id == "shop_dog_bbq":
-		applicable_ids = ["bbq_street", "popular_plaza"]
+		applicable_ids = ["bbq_street", "popular_plaza", "dog_frisbee_plaza"]
+	elif building_id == "shop_capybara_onsen" or building_id == "shop_massage":
+		applicable_ids = ["hot_spring_spa", "popular_plaza", "dog_frisbee_plaza"]
+	elif building_id == "producer_garden" or building_id == "housing_cat_house":
+		applicable_ids = ["windmill_harvest"]
 	elif _is_shop_category(building_id):
-		applicable_ids = ["popular_plaza"]
+		applicable_ids = ["popular_plaza", "dog_frisbee_plaza"]
 
 	var out: Array[Dictionary] = []
 	for cid in applicable_ids:
@@ -154,7 +201,13 @@ func get_potential_synergies_for(building_id: String, origin_cell: Vector2i) -> 
 		var def_dict: Dictionary = COMBO_DEFS[cid] as Dictionary
 		var hint_text: String = str(def_dict.get("hint", ""))
 		if cid == "bbq_street" and building_id == "shop_dog_bbq":
-			hint_text = "周边 3 格内建造「炙烤小鱼干摊」可激活【夜市烧烤一条街 +25%】"
+			hint_text = "周边 4 格内建造「炙烤小鱼干摊」可激活【夜市烧烤一条街 +25%】"
+		elif cid == "windmill_harvest" and not _is_district_unlocked("north_terrace"):
+			hint_text = "解锁「北坡暖阳梯田」后靠近山坡风车水塔 4 格内可激活【田园风车 +20%】"
+		elif cid == "dog_frisbee_plaza" and not _is_district_unlocked("dog_park"):
+			hint_text = "解锁「汪汪公园」后靠近汪汪飞盘广场 4 格内可激活【汪汪人气 +20%】"
+		elif cid == "hot_spring_spa" and not _is_district_unlocked("capybara_onsen"):
+			hint_text = "解锁「卡皮巴拉温泉谷」后靠近天然露天热泉眼 4 格内可激活【热泉疗愈 +25%】"
 		out.append({
 			"id": str(def_dict["id"]),
 			"name": str(def_dict["name"]),
@@ -170,6 +223,12 @@ func _ensure_initialized() -> void:
 		recalculate(GameManager.placed_buildings)
 
 
+func _is_district_unlocked(district_id: String) -> bool:
+	if not is_instance_valid(GameManager):
+		return false
+	return district_id in GameManager.unlocked_districts
+
+
 func _evaluate_synergies(
 	building_id: String,
 	origin_cell: Vector2i,
@@ -181,6 +240,9 @@ func _evaluate_synergies(
 	var fp_self: Vector2i = _get_footprint(building_id)
 	var is_shop: bool = _is_shop_category(building_id)
 	var near_fountain: bool = _footprint_manhattan_distance(origin_cell, fp_self, FOUNTAIN_CELL, Vector2i.ONE) <= SYNERGY_RANGE
+	var near_windmill: bool = _is_district_unlocked("north_terrace") and _footprint_manhattan_distance(origin_cell, fp_self, WINDMILL_CELL, Vector2i.ONE) <= SYNERGY_RANGE
+	var near_dog_plaza: bool = _is_district_unlocked("dog_park") and _footprint_manhattan_distance(origin_cell, fp_self, DOG_PLAZA_CELL, Vector2i.ONE) <= SYNERGY_RANGE
+	var near_hot_spring: bool = _is_district_unlocked("capybara_onsen") and _footprint_manhattan_distance(origin_cell, fp_self, HOT_SPRING_CELL, Vector2i.ONE) <= SYNERGY_RANGE
 
 	var near_pier: bool = false
 	var near_garden: bool = false
@@ -223,17 +285,29 @@ func _evaluate_synergies(
 	if building_id == "shop_cat_meal" and near_garden:
 		_append_combo(result, added_ids, "farm_fresh")
 
-	# 3. 人气商圈 (+12%): 任意 category == "shop" 建筑邻近 decor_cat_tree 或中央鱼形喷泉 (6, 6)
+	# 3. 人气商圈 (+12%): 任意 category == "shop" 建筑邻近 decor_cat_tree 或中央鱼形喷泉 (14, 14)
 	if is_shop and (near_cat_tree or near_fountain):
 		_append_combo(result, added_ids, "popular_plaza")
 
-	# 4. 治愈转角 (+20%): shop_grooming 邻近 decor_cat_tree / housing_cat_house / 中央喷泉 (6, 6)
+	# 4. 治愈转角 (+20%): shop_grooming 邻近 decor_cat_tree / housing_cat_house / 中央喷泉 (14, 14)
 	if building_id == "shop_grooming" and (near_cat_tree or near_cat_house or near_fountain):
 		_append_combo(result, added_ids, "cozy_corner")
 
 	# 5. 夜市烧烤一条街 (+25%): shop_grilled_fish 与 shop_dog_bbq 双向相邻
 	if (building_id == "shop_grilled_fish" and near_dog_bbq) or (building_id == "shop_dog_bbq" and near_grilled_fish):
 		_append_combo(result, added_ids, "bbq_street")
+
+	# 6. 田园风车 (+20%): producer_garden / housing_cat_house / shop_cat_meal 邻近山坡风车水塔 (14, 7)（需解锁北坡梯田）
+	if (building_id == "producer_garden" or building_id == "housing_cat_house" or building_id == "shop_cat_meal") and near_windmill:
+		_append_combo(result, added_ids, "windmill_harvest")
+
+	# 7. 汪汪人气 (+20%): 任意店铺邻近汪汪飞盘广场 (26, 14)（需解锁汪汪公园）
+	if is_shop and near_dog_plaza:
+		_append_combo(result, added_ids, "dog_frisbee_plaza")
+
+	# 8. 热泉疗愈 (+25%): shop_capybara_onsen / shop_grooming / shop_massage 邻近天然露天热泉眼 (2, 12)（需解锁卡皮巴拉温泉谷）
+	if (building_id == "shop_capybara_onsen" or building_id == "shop_grooming" or building_id == "shop_massage") and near_hot_spring:
+		_append_combo(result, added_ids, "hot_spring_spa")
 
 	return result
 
