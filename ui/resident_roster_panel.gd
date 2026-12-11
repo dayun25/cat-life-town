@@ -100,15 +100,12 @@ func _build_ui() -> void:
 	backdrop.gui_input.connect(_on_backdrop_input)
 	add_child(backdrop)
 
-	# 居中竖屏主体弹窗卡片
+	# 居中竖屏主体弹窗卡片（自动适配不同手机比例、刘海安全区与宽屏居中限宽）
 	var margin := MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.mouse_filter = Control.MOUSE_FILTER_PASS
-	margin.add_theme_constant_override("margin_left", 36)
-	margin.add_theme_constant_override("margin_right", 36)
-	margin.add_theme_constant_override("margin_top", 120)
-	margin.add_theme_constant_override("margin_bottom", 120)
 	add_child(margin)
+	SafeAreaHelper.apply_to_control(margin, 28.0, 96.0, -28.0, -96.0, 960.0)
 
 	var card := PanelContainer.new()
 	card.mouse_filter = Control.MOUSE_FILTER_STOP

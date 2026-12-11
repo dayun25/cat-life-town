@@ -182,6 +182,12 @@ func _screen_to_world(screen_pos: Vector2) -> Vector2:
 	return get_canvas_transform().affine_inverse() * screen_pos
 
 
+func set_target_zoom_immediate(val: float) -> void:
+	_target_zoom = clampf(val, min_zoom, max_zoom)
+	zoom = Vector2(_target_zoom, _target_zoom)
+	_has_zoom_anchor = false
+
+
 func _set_zoom_target(val: float, anchor_screen: Vector2) -> void:
 	_target_zoom = clampf(val, min_zoom, max_zoom)
 	_zoom_anchor_screen = anchor_screen

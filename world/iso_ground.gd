@@ -72,12 +72,22 @@ func _cell_hash(x: int, y: int, salt: int = 0) -> int:
 
 
 func _draw() -> void:
-	# 1. 柔和外围草坪底板，避免地图边缘突然露出纯白底色
-	var map_top := IsoGrid.grid_to_world(Vector2i(0, 0)) + Vector2(0, -IsoGrid.HALF_H * 2.2)
-	var map_right := IsoGrid.grid_to_world(Vector2i(MAP_SIZE - 1, 0)) + Vector2(IsoGrid.HALF_W * 2.4, 0)
-	var map_bottom := IsoGrid.grid_to_world(Vector2i(MAP_SIZE - 1, MAP_SIZE - 1)) + Vector2(0, IsoGrid.HALF_H * 2.4)
-	var map_left := IsoGrid.grid_to_world(Vector2i(0, MAP_SIZE - 1)) + Vector2(-IsoGrid.HALF_W * 2.4, 0)
-	draw_colored_polygon(PackedVector2Array([map_top, map_right, map_bottom, map_left]), Color("#C8DFAF", 0.55))
+	# 1. 宽广暖阳草坪与延伸水渠远景底板（在 20:9 / 21:9 修长手机屏与平板屏下都无生硬留白）
+	var bg_center := IsoGrid.grid_to_world(Vector2i(MAP_SIZE / 2, MAP_SIZE / 2))
+	draw_rect(Rect2(bg_center - Vector2(2600, 2600), Vector2(5200, 5200)), Color("#E5EDCE"), true)
+
+	var map_top := IsoGrid.grid_to_world(Vector2i(0, 0)) + Vector2(0, -IsoGrid.HALF_H * 4.5)
+	var map_right := IsoGrid.grid_to_world(Vector2i(MAP_SIZE - 1, 0)) + Vector2(IsoGrid.HALF_W * 4.5, 0)
+	var map_bottom := IsoGrid.grid_to_world(Vector2i(MAP_SIZE - 1, MAP_SIZE - 1)) + Vector2(0, IsoGrid.HALF_H * 4.5)
+	var map_left := IsoGrid.grid_to_world(Vector2i(0, MAP_SIZE - 1)) + Vector2(-IsoGrid.HALF_W * 4.5, 0)
+	draw_colored_polygon(PackedVector2Array([map_top, map_right, map_bottom, map_left]), Color("#CFE2B5", 0.72))
+
+	# 水渠沿西南与东南方向柔和延伸，避免水渠在边缘突然截断
+	var canal_nw := IsoGrid.grid_to_world(Vector2i(-6, MAP_SIZE - 2)) + Vector2(0, -IsoGrid.HALF_H)
+	var canal_ne := IsoGrid.grid_to_world(Vector2i(MAP_SIZE + 5, MAP_SIZE - 2)) + Vector2(IsoGrid.HALF_W, 0)
+	var canal_se := IsoGrid.grid_to_world(Vector2i(MAP_SIZE + 5, MAP_SIZE + 4)) + Vector2(0, IsoGrid.HALF_H)
+	var canal_sw := IsoGrid.grid_to_world(Vector2i(-6, MAP_SIZE + 4)) + Vector2(-IsoGrid.HALF_W, 0)
+	draw_colored_polygon(PackedVector2Array([canal_nw, canal_ne, canal_se, canal_sw]), Color("#8ACDE0", 0.55))
 
 	# 2. 按等距顺序绘制每一格地砖
 	for x in range(MAP_SIZE):

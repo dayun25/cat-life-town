@@ -66,11 +66,14 @@ func _build_ui() -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(center)
+	SafeAreaHelper.apply_to_control(center, 24.0, 24.0, -24.0, -24.0, 920.0)
 
+	var vp_w: float = get_viewport_rect().size.x
+	var card_w: float = minf(840.0, maxf(620.0, vp_w - 64.0))
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(860.0, 0.0)
+	card.custom_minimum_size = Vector2(card_w, 0.0)
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
-	card.add_theme_stylebox_override("panel", _make_box(COLOR_CREAM, COLOR_BORDER, 4, 28, 36.0, 32.0))
+	card.add_theme_stylebox_override("panel", _make_box(COLOR_CREAM, COLOR_BORDER, 4, 28, 32.0, 28.0))
 	center.add_child(card)
 
 	var vbox := VBoxContainer.new()
