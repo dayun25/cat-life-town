@@ -14,12 +14,12 @@ const ICON_MASSAGE := "res://assets/textures/buildings/shop_massage.png"
 const ICON_CATNIP_CAFE := "res://assets/textures/buildings/shop_catnip_cafe.png"
 
 const TIER_MILESTONES: Array[Dictionary] = [
-	{"size": 14, "label": "14×14\n初始小镇"},
-	{"size": 16, "label": "16×16\n外环街区"},
-	{"size": 18, "label": "18×18\n海滨都市"},
+	{"size": 20, "label": "20×20\n海滨小镇"},
+	{"size": 24, "label": "24×24\n外环街区"},
+	{"size": 28, "label": "28×28\n萌宠都市"},
 ]
 
-var _current_map_size: int = 14
+var _current_map_size: int = 20
 var _mayor_level: int = 1
 var _next_size: int = 0
 var _next_cost: int = 0
@@ -90,11 +90,11 @@ func _on_resources_changed(_coins: int, _fish: int, _fame: int) -> void:
 
 
 func _normalize_map_size(raw_size: int) -> int:
-	if raw_size >= 18:
-		return 18
-	if raw_size >= 16:
-		return 16
-	return 14
+	if raw_size >= 28:
+		return 28
+	if raw_size >= 24:
+		return 24
+	return 20
 
 
 func _build_ui() -> void:
@@ -323,7 +323,7 @@ func _build_ui() -> void:
 	max_vbox.add_child(trophy_lbl)
 
 	var celeb_sub := Label.new()
-	celeb_sub.text = "恭喜镇长！猫咪生活小镇已扩建至最高规格 18×18，北街、东环与跨河南岸全线贯通，所有二期名店与猫猫民宅都能尽情布局啦！"
+	celeb_sub.text = "恭喜镇长！猫咪生活小镇已扩建至最高规格 28×28，北街、东环大道与双桥南岸全线贯通，所有名店、民宅与跨区温泉都能尽情布局啦！"
 	celeb_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	celeb_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	celeb_sub.add_theme_color_override("font_color", StorybookUI.COL_INK)
@@ -446,7 +446,7 @@ func _refresh_view() -> void:
 		StorybookUI.style_cta_button(_confirm_btn, "gold", 20)
 		return
 
-	_next_size = int(next_tier.get("size", 16))
+	_next_size = int(next_tier.get("size", 24))
 	_next_cost = int(next_tier.get("cost", 450))
 	_next_required_level = int(next_tier.get("required_mayor_level", 3))
 	var tier_title: String = str(next_tier.get("title", "扩建小镇"))

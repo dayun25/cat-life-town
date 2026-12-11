@@ -100,13 +100,13 @@ func apply_loaded_data(data: Dictionary) -> bool:
 	for d in saved_districts:
 		GameManager.unlocked_districts.append(str(d))
 
-	var saved_map_size: int = int(data.get("map_size", 14))
-	if saved_map_size >= 18:
-		GameManager.map_size = 18
-	elif saved_map_size >= 16:
-		GameManager.map_size = 16
+	var saved_map_size: int = int(data.get("map_size", 20))
+	if saved_map_size >= 28:
+		GameManager.map_size = 28
+	elif saved_map_size >= 24:
+		GameManager.map_size = 24
 	else:
-		GameManager.map_size = 14
+		GameManager.map_size = 20
 
 	if TimeWeatherManager != null:
 		var raw_tw: Variant = data.get("time_weather", {})

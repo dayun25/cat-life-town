@@ -217,11 +217,11 @@ func is_lamps_lit() -> bool:
 	return bool(_get_phase_info(current_phase_id)["lamps_lit"])
 
 
-## 返回傍晚渐亮(0.76)与夜市满亮(1.0)的灯光目标强度，白天为 0.0
+## 返回傍晚柔和亮灯(0.30)与夜市温馨满亮(1.0)的灯光目标强度，白天为 0.0
 func get_lamp_intensity() -> float:
 	match current_phase_id:
 		"evening":
-			return 0.76
+			return 0.30
 		"night":
 			return 1.0
 		_:

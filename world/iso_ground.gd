@@ -1,8 +1,8 @@
 extends Node2D
 
-## 2.5D 暖绘本风等距地面层（支持 14×14 → 16×16 → 18×18 阶梯扩城 + 四周无缝田园远景：北西林间草坡与木栅栏、东侧溪流与汪汪区远岸、南侧运河睡莲与跨河石桥南岸街区）
-const MIN_MAP_SIZE: int = 14
-const MAX_MAP_SIZE: int = 18
+## 2.5D 暖绘本风等距地面层（初始宽阔 20×20 版图 → 24×24 → 28×28 阶梯扩城 + 四周无缝田园远景：双跨河石板木桥、东环大道与南岸海滨街区）
+const MIN_MAP_SIZE: int = 20
+const MAX_MAP_SIZE: int = 28
 const CANAL_Y_START: int = 12
 const CANAL_Y_END: int = 13
 const SCENIC_PAD: int = 16
@@ -10,16 +10,16 @@ const COLOR_BACKDROP := Color("#C2DCAA")
 
 const EXPANSION_TIERS: Array[Dictionary] = [
 	{
-		"size": 16,
+		"size": 24,
 		"cost": 450,
 		"required_mayor_level": 3,
-		"title": "扩建小镇至 16×16（新增外环街区）",
+		"title": "扩建小镇至 24×24（新增外环商业街区）",
 	},
 	{
-		"size": 18,
+		"size": 28,
 		"cost": 900,
 		"required_mayor_level": 5,
-		"title": "扩建小镇至 18×18（海滨大都市版图）",
+		"title": "扩建小镇至 28×28（海滨萌宠大都市版图）",
 	},
 ]
 
@@ -61,12 +61,12 @@ func _ready() -> void:
 
 func set_map_size(new_size: int) -> void:
 	var target_size: int = MIN_MAP_SIZE
-	if new_size >= 18:
-		target_size = 18
-	elif new_size >= 16:
-		target_size = 16
+	if new_size >= 28:
+		target_size = 28
+	elif new_size >= 24:
+		target_size = 24
 	else:
-		target_size = 14
+		target_size = MIN_MAP_SIZE
 	MAP_SIZE = target_size
 	_setup_default_terrain()
 	queue_redraw()
@@ -80,17 +80,14 @@ static func get_next_expansion_tier(current_size: int) -> Dictionary:
 
 
 static func count_buildable_grass(map_size: int) -> int:
-	var clamped: int = 18 if map_size >= 18 else (16 if map_size >= 16 else 14)
-	var has_south_bank: bool = clamped > MIN_MAP_SIZE
+	var clamped: int = 28 if map_size >= 28 else (24 if map_size >= 24 else MIN_MAP_SIZE)
 	var count: int = 0
 	for x in range(clamped):
 		for y in range(clamped):
 			var is_canal_row: bool = y >= CANAL_Y_START and y <= CANAL_Y_END
 			if is_canal_row:
 				continue
-			if x == 6 or x == 7 or y == 6 or y == 7:
-				continue
-			if not has_south_bank and y > CANAL_Y_END:
+			if x == 6 or x == 7 or y == 6 or y == 7 or x == 14 or x == 15 or y == 18 or y == 19:
 				continue
 			count += 1
 	return count
@@ -99,19 +96,18 @@ static func count_buildable_grass(map_size: int) -> int:
 func _setup_default_terrain() -> void:
 	road_cells.clear()
 	water_cells.clear()
-	var has_south_bank: bool = MAP_SIZE > MIN_MAP_SIZE
 	for x in range(MAP_SIZE):
 		for y in range(MAP_SIZE):
 			var c := Vector2i(x, y)
 			# y in [12, 13] 始终保留为清透暖蓝水渠（确保初始 (3, 12) 钓鱼码头永不失效）
 			if y >= CANAL_Y_START and y <= CANAL_Y_END:
-				# 扩城至 16×16 / 18×18 时，在中央商业街 x in [6, 7] 架设跨河石板木桥连通南岸草坪
-				if has_south_bank and (x == 6 or x == 7):
+				# 在中央商业街 x in [6, 7] 与东环大道 x in [14, 15] 架设双跨河木桥，直接连通宽阔南岸草坪！
+				if x == 6 or x == 7 or x == 14 or x == 15:
 					road_cells[c] = true
 				else:
 					water_cells[c] = true
-			# 十字商业街石板路 + 中央喷泉小广场（随地图扩建无缝延伸至东环与南岸）
-			elif x == 6 or x == 7 or y == 6 or y == 7:
+			# 双纵双横石板商业大道（中央广场 x=6..7 / y=6..7 + 东环大道 x=14..15 + 南岸林荫路 y=18..19）
+			elif x == 6 or x == 7 or y == 6 or y == 7 or x == 14 or x == 15 or y == 18 or y == 19:
 				road_cells[c] = true
 
 
@@ -128,7 +124,7 @@ func is_water(cell: Vector2i) -> bool:
 
 
 func is_canal_bridge(cell: Vector2i) -> bool:
-	return MAP_SIZE > MIN_MAP_SIZE and (cell.x == 6 or cell.x == 7) and cell.y >= CANAL_Y_START and cell.y <= CANAL_Y_END
+	return (cell.x == 6 or cell.x == 7 or cell.x == 14 or cell.x == 15) and cell.y >= CANAL_Y_START and cell.y <= CANAL_Y_END
 
 
 func set_build_preview(cells: Array[Vector2i], valid: bool) -> void:
@@ -150,9 +146,8 @@ func _cell_hash(x: int, y: int, salt: int = 0) -> int:
 
 
 func _is_scenic_water(x: int, y: int) -> bool:
-	# 南侧宽运河：14×14 时保持 y = 12..14（向左右无限延伸）；扩城后保持 y = 12..13 与城内运河及南岸草坪齐平
-	var canal_max_y: int = CANAL_Y_END + 1 if MAP_SIZE == MIN_MAP_SIZE else CANAL_Y_END
-	if y >= CANAL_Y_START and y <= canal_max_y:
+	# 城外延伸的清澈暖蓝运河（y = 12..13 与城内运河及南岸草坪无缝齐平）
+	if y >= CANAL_Y_START and y <= CANAL_Y_END:
 		return true
 	# 东侧穿桥小溪（x == MAP_SIZE, y < 12），让东侧断桥/修好木桥真实跨过溪流通向汪汪公园区
 	if x == MAP_SIZE and y < CANAL_Y_START:
@@ -162,14 +157,9 @@ func _is_scenic_water(x: int, y: int) -> bool:
 
 func _is_scenic_road(x: int, y: int) -> bool:
 	# 北侧与西侧延伸出的乡间石板路，以及过东桥后进入汪汪公园区的暖石小道
-	if (x == 6 or x == 7) and y < 0:
+	if (x == 6 or x == 7 or x == 14 or x == 15) and (y < 0 or y >= MAP_SIZE):
 		return true
-	if (y == 6 or y == 7) and x < 0:
-		return true
-	if (y == 6 or y == 7) and x > MAP_SIZE:
-		return true
-	# 扩城至南岸后，中央大道继续向南延伸至远景田园
-	if MAP_SIZE > MIN_MAP_SIZE and (x == 6 or x == 7) and y >= MAP_SIZE:
+	if (y == 6 or y == 7 or y == 18 or y == 19) and (x < 0 or x > MAP_SIZE):
 		return true
 	return false
 
@@ -223,10 +213,10 @@ func _draw_canal_bridge_tile(x: int, y: int, center: Vector2, pts: PackedVector2
 		var b := deck_pts[0].lerp(deck_pts[1], step)
 		draw_line(a, b, COLOR_BRIDGE_PLANK, 1.5, true)
 
-	# 桥体两侧木护栏（x == 6 绘左上侧护栏，x == 7 绘右下侧护栏）
-	if x == 6:
+	# 桥体两侧木护栏（x == 6 / 14 绘左上侧护栏，x == 7 / 15 绘右下侧护栏）
+	if x == 6 or x == 14:
 		_draw_bridge_railing(deck_pts[3], deck_pts[0])
-	elif x == 7:
+	elif x == 7 or x == 15:
 		_draw_bridge_railing(deck_pts[1], deck_pts[2])
 
 
@@ -378,17 +368,17 @@ func _draw_grass_tile(x: int, y: int, center: Vector2, pts: PackedVector2Array, 
 
 
 func _draw_town_perimeter_fences() -> void:
-	# 北侧边界 (y = 0, x = 0..MAP_SIZE-1 避开道路 x=6,7)
+	# 北侧边界 (y = 0, x = 0..MAP_SIZE-1 避开大道 x=6,7,14,15)
 	for x in range(MAP_SIZE):
-		if x == 6 or x == 7:
+		if x == 6 or x == 7 or x == 14 or x == 15:
 			continue
 		var center := IsoGrid.grid_to_world(Vector2i(x, 0))
 		var pts := IsoGrid.diamond_points(center, 1.0)
 		_draw_fence_segment(pts[3], pts[0])
 
-	# 西侧边界 (x = 0, y = 0..MAP_SIZE-1 避开道路 y=6,7 与水渠 y=12,13)
+	# 西侧边界 (x = 0, y = 0..MAP_SIZE-1 避开大道 y=6,7,18,19 与水渠 y=12,13)
 	for y in range(MAP_SIZE):
-		if y == 6 or y == 7 or (y >= CANAL_Y_START and y <= CANAL_Y_END):
+		if y == 6 or y == 7 or y == 18 or y == 19 or (y >= CANAL_Y_START and y <= CANAL_Y_END):
 			continue
 		var center := IsoGrid.grid_to_world(Vector2i(0, y))
 		var pts := IsoGrid.diamond_points(center, 1.0)

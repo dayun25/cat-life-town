@@ -135,7 +135,7 @@ func _ready() -> void:
 	var raw_buildings: Array = raw_buildings_var as Array if typeof(raw_buildings_var) == TYPE_ARRAY else []
 
 	if SaveManager.apply_loaded_data(loaded) and not raw_buildings.is_empty():
-		if GameManager.map_size > 14:
+		if GameManager.map_size > _ground.MAP_SIZE:
 			_apply_map_size_runtime(GameManager.map_size)
 		QuestManager.set_loading_state(true)
 		GameManager.placed_buildings.clear()
@@ -166,6 +166,8 @@ func _ready() -> void:
 	PackLoader.sync_unlocked_packs()
 	_spawn_ambient_props()
 	_setup_bridge_landmark()
+	if _camera.has_method("update_bounds_for_map_size"):
+		_camera.call("update_bounds_for_map_size", _ground.MAP_SIZE)
 	_refresh_pack_hud_controls()
 	for species in ResidentManager.residents:
 		_spawn_cat_agent(species)
@@ -277,32 +279,29 @@ func _spawn_ambient_props() -> void:
 	_broken_bridge_prop.setup("prop_broken_bridge", bridge_world, 0.42, 22.0, 40.0, false)
 	_ysort_objects.add_child(_broken_bridge_prop)
 
-	# 3. 周边草坪 + 城镇外围田园树林（外圈远景完全不占用 14×14 可建造空地！）
+	# 3. 城镇外围田园树林（全部置于 20×20 主建造区之外，将宽阔草地完整留给玩家自由规划！）
 	var tree_cells: Array[Vector2i] = [
-		# 主城边缘点缀
-		Vector2i(0, 1), Vector2i(2, 1), Vector2i(11, 1), Vector2i(12, 3),
-		Vector2i(0, 10), Vector2i(12, 10), Vector2i(1, 5), Vector2i(12, 8),
-		# 北侧与西北侧田园树林（填满上方视野）
-		Vector2i(-2, 1), Vector2i(-3, 4), Vector2i(-2, 8), Vector2i(-4, 10),
-		Vector2i(1, -2), Vector2i(4, -2), Vector2i(9, -2), Vector2i(12, -1),
-		Vector2i(3, -4), Vector2i(8, -4), Vector2i(0, -3),
+		# 北侧与西北侧田园树林
+		Vector2i(-2, 1), Vector2i(-3, 5), Vector2i(-2, 9), Vector2i(-3, 15),
+		Vector2i(1, -2), Vector2i(4, -2), Vector2i(9, -2), Vector2i(12, -2),
+		Vector2i(17, -2), Vector2i(3, -4), Vector2i(10, -4), Vector2i(16, -4),
 		# 东侧汪汪公园区远景树林
-		Vector2i(15, 2), Vector2i(16, 4), Vector2i(15, 9), Vector2i(17, 7),
-		# 南侧运河对岸绿荫与远岸景观（填满下方视野）
-		Vector2i(1, 15), Vector2i(4, 16), Vector2i(7, 15), Vector2i(10, 16),
-		Vector2i(13, 15), Vector2i(-2, 15), Vector2i(5, 18), Vector2i(9, 18),
+		Vector2i(22, 2), Vector2i(23, 5), Vector2i(22, 10), Vector2i(23, 15),
+		# 南侧远岸绿荫与田园树林
+		Vector2i(1, 22), Vector2i(5, 23), Vector2i(10, 22), Vector2i(13, 23),
+		Vector2i(17, 22), Vector2i(-2, 21), Vector2i(8, 25), Vector2i(15, 25),
 	]
 	for tc in tree_cells:
 		if not _occupied_cells.has(tc):
 			var tree: Node2D = PROP_SCRIPT.new()
-			var sc := 0.36 if _ground.is_inside_map(tc) else 0.40
-			tree.setup("prop_tree_bush", IsoGrid.grid_to_world(tc), sc, 16.0, 32.0, true)
+			tree.setup("prop_tree_bush", IsoGrid.grid_to_world(tc), 0.40, 16.0, 32.0, true)
 			_ysort_objects.add_child(tree)
 
-	# 4. 沿街与乡间入口复古暖光街灯
+	# 4. 沿主商业街、东环大道与双桥河岸均匀排布复古暖光街灯（间距宽松自然，夜景柔和通透）
 	var lamp_cells: Array[Vector2i] = [
-		Vector2i(3, 5), Vector2i(10, 5), Vector2i(5, 10), Vector2i(9, 8),
-		Vector2i(5, -1), Vector2i(8, -1), Vector2i(-1, 5), Vector2i(15, 5),
+		Vector2i(3, 5), Vector2i(10, 5), Vector2i(5, 10), Vector2i(10, 10),
+		Vector2i(13, 5), Vector2i(17, 5), Vector2i(13, 11), Vector2i(5, 14),
+		Vector2i(13, 14), Vector2i(5, 17), Vector2i(13, 17), Vector2i(5, -1),
 	]
 	for lc in lamp_cells:
 		if not _occupied_cells.has(lc):
@@ -310,10 +309,9 @@ func _spawn_ambient_props() -> void:
 			lamp.setup("prop_street_lamp", IsoGrid.grid_to_world(lc), 0.30, 14.0, 18.0, true)
 			_ysort_objects.add_child(lamp)
 
-	# 5. 街角与运河对岸暖木长椅与纸箱
+	# 5. 广场与河岸暖木长椅与纸箱（置于路旁景观角，不占用整块 2×2 建筑空地）
 	var bench_cells: Array[Vector2i] = [
-		Vector2i(8, 10), Vector2i(3, 8),
-		Vector2i(3, 15), Vector2i(11, 15), Vector2i(16, 8),
+		Vector2i(8, 10), Vector2i(3, 10), Vector2i(11, 14), Vector2i(17, 11),
 	]
 	for bc in bench_cells:
 		if not _occupied_cells.has(bc):
@@ -809,6 +807,11 @@ func _apply_map_size_runtime(new_size: int) -> void:
 	_setup_astar()
 	if _camera.has_method("update_bounds_for_map_size"):
 		_camera.call("update_bounds_for_map_size", new_size)
+	var bridge_world := IsoGrid.grid_to_world(Vector2i(_ground.MAP_SIZE - 1, 6)) + Vector2(56.0, 12.0)
+	if _broken_bridge_prop != null and is_instance_valid(_broken_bridge_prop):
+		_broken_bridge_prop.position = bridge_world
+	if _bridge_landmark != null and is_instance_valid(_bridge_landmark):
+		_bridge_landmark.position = bridge_world
 
 
 func _on_capybara_pack_pressed() -> void:
@@ -1087,7 +1090,7 @@ func _on_world_tapped(world_pos: Vector2) -> void:
 			_interact_with_building(b_node)
 		return
 
-	if cell.x >= 13 and cell.y >= 5 and cell.y <= 7:
+	if cell.x >= _ground.MAP_SIZE - 1 and cell.y >= 5 and cell.y <= 7:
 		_on_east_bridge_tapped()
 
 

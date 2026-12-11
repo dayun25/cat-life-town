@@ -1,10 +1,10 @@
 extends Node
 
-## 小镇昼夜真实 2D 光照、暖黄路灯/店窗 PointLight2D、地面光斑、萤火虫与动态天气粒子层
-## - CanvasModulate 平滑过渡四时段暖绘本调色（清晨柔金 / 午后暖阳 / 傍晚橘霞 / 夜市星蓝，绝不影响 HUD/Minigame）
-## - 真实 PointLight2D（BLEND_MODE_ADD）在傍晚与夜市照亮暗下来的草坪、石板路、建筑门廊与散步小猫
-## - Unshaded 加法光晕层绘制灯头暖芯、地面等距光斑与夜晚漂浮萤火虫
-## - HUD 底层（index 0，mouse_filter = IGNORE）绘制斜雨丝、樱花花瓣与轻柔夜空星点暗角
+## 小镇昼夜柔和 2D 光照、局域暖琥珀 PointLight2D、灯头微光、萤火虫与顺滑天际渐变
+## - CanvasModulate 平滑过渡四时段暖绘本调色（绝不压暗 HUD / Minigame）
+## - 局域克制的暖琥珀 PointLight2D（BLEND_MODE_ADD）：柔和照亮路灯下与店门口，严控半径与能量杜绝叠加过曝泛白
+## - Unshaded 微光层仅点亮灯头暖芯、轻柔地面光斑与草坪萤火虫
+## - HUD 底层使用真正平滑的 GradientTexture2D 绘制夜空渐变与星点（零水平条纹），兼顾细雨与樱花粒子
 
 const TINT_LERP_SPEED: float = 1.8
 const LAMP_FADE_SPEED: float = 1.6
@@ -48,12 +48,12 @@ func setup(world_target: Node2D, hud_layer: CanvasLayer = null, light_positions:
 		_canvas_modulate.color = _target_tint
 		_world_target.add_child(_canvas_modulate)
 
-		# 2. 真实 Godot 2D 点光源容器（在暗蓝夜晚照亮地面、小猫与店面）
+		# 2. 真实 Godot 2D 局域暖光容器（严控半径与能量，温暖自然不泛白）
 		_point_lights_root = Node2D.new()
 		_point_lights_root.name = "AtmospherePointLights"
 		_world_target.add_child(_point_lights_root)
 
-		# 3. 世界空间暖金加法光晕、地面光斑与夜晚萤火虫层（UNSHADED 保证灯芯璀璨不被压暗）
+		# 3. 世界空间精致灯芯微光、柔和地面光斑与夜晚萤火虫层
 		_glow_layer = _LanternGlowLayer.new()
 		_glow_layer.name = "AtmosphereLanternGlowLayer"
 		_glow_layer.z_index = 25
@@ -64,7 +64,7 @@ func setup(world_target: Node2D, hud_layer: CanvasLayer = null, light_positions:
 		_world_target.add_child(_glow_layer)
 		_glow_layer.set_intensity(_current_lamp_intensity, true)
 
-	# 4. 屏幕空间轻量天气粒子与夜空星点暗角层（置于 HUD 最底层，完全不截获点击）
+	# 4. 屏幕空间轻量天气粒子与顺滑夜空星点层（置于 HUD 最底层，完全不截获点击）
 	_weather_ctrl = _WeatherParticleControl.new()
 	_weather_ctrl.name = "AtmosphereWeatherParticles"
 	_weather_ctrl.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -150,10 +150,10 @@ func set_light_positions(positions: Array) -> void:
 			"kind": "lamp",
 			"pos": pos + Vector2(0.0, -96.0),
 			"ground_pos": pos + Vector2(0.0, 4.0),
-			"radius": 92.0,
-			"light_scale": 2.4,
-			"light_energy": 1.45,
-			"light_color": Color("#FFCE70"),
+			"radius": 32.0,
+			"light_scale": 1.15,
+			"light_energy": 0.58,
+			"light_color": Color("#FFBE5C"),
 			"warmth": 1.0,
 			"phase": pos.x * 0.013 + pos.y * 0.019,
 		})
@@ -173,10 +173,10 @@ func set_lamp_and_shop_positions(lamp_positions: Array, shop_positions: Array) -
 			"kind": "lamp",
 			"pos": pos + Vector2(0.0, -106.0),
 			"ground_pos": pos + Vector2(0.0, 6.0),
-			"radius": 88.0,
-			"light_scale": 2.55,
-			"light_energy": 1.55,
-			"light_color": Color("#FFD176"),
+			"radius": 30.0,
+			"light_scale": 1.15,
+			"light_energy": 0.58,
+			"light_color": Color("#FFBE5C"),
 			"warmth": 1.0,
 			"phase": pos.x * 0.017 + pos.y * 0.011,
 		})
@@ -186,28 +186,28 @@ func set_lamp_and_shop_positions(lamp_positions: Array, shop_positions: Array) -
 		var pos: Vector2 = raw_pos as Vector2
 		sources.append({
 			"kind": "shop",
-			"pos": pos + Vector2(0.0, -68.0),
+			"pos": pos + Vector2(0.0, -56.0),
 			"ground_pos": pos + Vector2(0.0, 14.0),
-			"radius": 124.0,
-			"light_scale": 3.15,
-			"light_energy": 1.25,
-			"light_color": Color("#FFB964"),
-			"warmth": 0.92,
+			"radius": 44.0,
+			"light_scale": 1.45,
+			"light_energy": 0.42,
+			"light_color": Color("#FFA84C"),
+			"warmth": 0.82,
 			"phase": pos.x * 0.011 + pos.y * 0.023,
 		})
 	_apply_light_sources(sources)
 
 
 ## 动态追加单个暖光点（例如新摆下店铺或灯饰时）
-func add_light_source(world_pos: Vector2, radius: float = 92.0, offset: Vector2 = Vector2(0.0, -76.0)) -> void:
+func add_light_source(world_pos: Vector2, radius: float = 34.0, offset: Vector2 = Vector2(0.0, -76.0)) -> void:
 	var src := {
 		"kind": "lamp",
 		"pos": world_pos + offset,
 		"ground_pos": world_pos + Vector2(0.0, 6.0),
 		"radius": radius,
-		"light_scale": 2.4,
-		"light_energy": 1.4,
-		"light_color": Color("#FFCE70"),
+		"light_scale": 1.15,
+		"light_energy": 0.55,
+		"light_color": Color("#FFBE5C"),
 		"warmth": 1.0,
 		"phase": world_pos.x * 0.015 + world_pos.y * 0.017,
 	}
@@ -242,10 +242,10 @@ func refresh_world_lights() -> void:
 					"kind": "lamp",
 					"pos": node2d.position + Vector2(0.0, -108.0),
 					"ground_pos": node2d.position + Vector2(0.0, 6.0),
-					"radius": 90.0,
-					"light_scale": 2.65,
-					"light_energy": 1.55,
-					"light_color": Color("#FFD37A"),
+					"radius": 30.0,
+					"light_scale": 1.15,
+					"light_energy": 0.58,
+					"light_color": Color("#FFBE5C"),
 					"warmth": 1.0,
 					"phase": node2d.position.x * 0.017 + node2d.position.y * 0.013,
 				})
@@ -255,11 +255,11 @@ func refresh_world_lights() -> void:
 					"kind": "fountain",
 					"pos": node2d.position + Vector2(0.0, -34.0),
 					"ground_pos": node2d.position + Vector2(0.0, 4.0),
-					"radius": 96.0,
-					"light_scale": 2.15,
-					"light_energy": 0.90,
-					"light_color": Color("#94DCFF"),
-					"warmth": 0.78,
+					"radius": 46.0,
+					"light_scale": 0.95,
+					"light_energy": 0.34,
+					"light_color": Color("#82D0F8"),
+					"warmth": 0.72,
 					"phase": node2d.position.x * 0.019 + node2d.position.y * 0.011,
 				})
 				continue
@@ -270,13 +270,13 @@ func refresh_world_lights() -> void:
 			if b_data.category != "decor":
 				sources.append({
 					"kind": "shop",
-					"pos": node2d.position + Vector2(0.0, -68.0),
+					"pos": node2d.position + Vector2(0.0, -56.0),
 					"ground_pos": node2d.position + Vector2(0.0, 14.0),
-					"radius": 128.0,
-					"light_scale": 3.25,
-					"light_energy": 1.28,
-					"light_color": Color("#FFBC66"),
-					"warmth": 0.92,
+					"radius": 44.0,
+					"light_scale": 1.45,
+					"light_energy": 0.42,
+					"light_color": Color("#FFA84C"),
+					"warmth": 0.80,
 					"phase": node2d.position.x * 0.011 + node2d.position.y * 0.019,
 				})
 	_apply_light_sources(sources)
@@ -327,14 +327,14 @@ func _spawn_point_light_for_source(src: Dictionary) -> void:
 	light.texture = _light_texture
 	light.blend_mode = Light2D.BLEND_MODE_ADD
 	light.position = src.get("pos", Vector2.ZERO) as Vector2
-	light.color = src.get("light_color", Color("#FFD176")) as Color
-	light.texture_scale = float(src.get("light_scale", 2.5))
+	light.color = src.get("light_color", Color("#FFBE5C")) as Color
+	light.texture_scale = float(src.get("light_scale", 1.15))
 	light.energy = 0.0
 	light.visible = false
 	_point_lights_root.add_child(light)
 	_point_lights.append({
 		"node": light,
-		"base_energy": float(src.get("light_energy", 1.35)),
+		"base_energy": float(src.get("light_energy", 0.52)),
 		"phase": float(src.get("phase", 0.0)),
 	})
 
@@ -347,22 +347,23 @@ func _update_point_lights() -> void:
 			continue
 		light.visible = lit
 		if lit:
-			var base_e: float = float(entry.get("base_energy", 1.35))
+			var base_e: float = float(entry.get("base_energy", 0.52))
 			var ph: float = float(entry.get("phase", 0.0))
-			var shimmer: float = 0.94 + 0.06 * sin(_flicker_time * 2.7 + ph)
+			var shimmer: float = 0.95 + 0.05 * sin(_flicker_time * 2.4 + ph)
 			light.energy = base_e * _current_lamp_intensity * shimmer
 		else:
 			light.energy = 0.0
 
 
 func _build_radial_light_texture() -> GradientTexture2D:
+	# 柔和中心衰减曲线：光晕紧致聚拢在灯下与店门口，重叠区域不会泛白爆亮
 	var grad := Gradient.new()
-	grad.offsets = PackedFloat32Array([0.0, 0.25, 0.58, 1.0])
+	grad.offsets = PackedFloat32Array([0.0, 0.22, 0.54, 1.0])
 	grad.colors = PackedColorArray([
-		Color(1.0, 1.0, 1.0, 1.0),
-		Color(1.0, 0.96, 0.88, 0.78),
-		Color(1.0, 0.86, 0.66, 0.26),
-		Color(1.0, 0.78, 0.52, 0.0),
+		Color(1.0, 0.98, 0.92, 0.92),
+		Color(1.0, 0.92, 0.78, 0.52),
+		Color(1.0, 0.82, 0.58, 0.14),
+		Color(1.0, 0.72, 0.45, 0.0),
 	])
 	var tex := GradientTexture2D.new()
 	tex.gradient = grad
@@ -446,9 +447,9 @@ func _cleanup_spawned_nodes() -> void:
 	_fallback_weather_layer = null
 
 
-## 世界坐标暖金加法灯芯光晕、等距地面光斑与夜晚漂浮萤火虫绘制节点
+## 世界坐标精致灯芯微光、柔和地面光斑与夜晚漂浮萤火虫绘制节点（克制不泛白）
 class _LanternGlowLayer extends Node2D:
-	const FIREFLY_COUNT: int = 28
+	const FIREFLY_COUNT: int = 34
 
 	var _sources: Array[Dictionary] = []
 	var _fireflies: Array[Dictionary] = []
@@ -460,18 +461,18 @@ class _LanternGlowLayer extends Node2D:
 
 	func _init_fireflies() -> void:
 		_fireflies.clear()
-		var center: Vector2 = IsoGrid.grid_to_world(Vector2i(6, 7))
+		var center: Vector2 = IsoGrid.grid_to_world(Vector2i(9, 9))
 		for i in range(FIREFLY_COUNT):
 			var angle: float = (float(i) / float(FIREFLY_COUNT)) * TAU + randf_range(-0.2, 0.2)
-			var dist: float = randf_range(160.0, 920.0)
+			var dist: float = randf_range(200.0, 1350.0)
 			_fireflies.append({
-				"base": center + Vector2(cos(angle) * dist, sin(angle) * dist * 0.58),
+				"base": center + Vector2(cos(angle) * dist, sin(angle) * dist * 0.56),
 				"amp_x": randf_range(16.0, 42.0),
 				"amp_y": randf_range(10.0, 28.0),
 				"freq": randf_range(0.45, 1.15),
 				"blink_freq": randf_range(1.6, 3.2),
 				"phase": randf_range(0.0, TAU),
-				"radius": randf_range(3.2, 5.6),
+				"radius": randf_range(2.8, 4.8),
 			})
 
 	func set_sources(sources: Array[Dictionary]) -> void:
@@ -503,41 +504,39 @@ class _LanternGlowLayer extends Node2D:
 			var kind: String = str(src.get("kind", "lamp"))
 			var pos: Vector2 = src["pos"] as Vector2
 			var gpos: Vector2 = src.get("ground_pos", pos + Vector2(0.0, 88.0)) as Vector2
-			var base_r: float = float(src.get("radius", 90.0))
+			var base_r: float = float(src.get("radius", 30.0))
 			var warmth: float = float(src.get("warmth", 1.0))
 			var ph: float = float(src.get("phase", 0.0))
-			var breath: float = 1.0 + sin(_time_sec * 2.3 + ph) * 0.075
+			var breath: float = 1.0 + sin(_time_sec * 2.2 + ph) * 0.06
 			var r: float = base_r * breath
 			var a: float = _intensity * warmth
 
 			if kind == "fountain":
-				# 中央鱼形喷泉：柔和月光水波辉光
-				draw_set_transform(gpos, 0.0, Vector2(1.55, 0.78))
-				draw_circle(Vector2.ZERO, r * 0.72, Color(0.55, 0.86, 1.0, 0.14 * a))
-				draw_circle(Vector2.ZERO, r * 0.42, Color(0.76, 0.94, 1.0, 0.22 * a))
+				draw_set_transform(gpos, 0.0, Vector2(1.5, 0.75))
+				draw_circle(Vector2.ZERO, r * 0.9, Color(0.55, 0.85, 1.0, 0.08 * a))
 				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 				continue
 
-			# 1. 地面等距暖光投射池（贴合 2.5D 石板路与草坪透视）
-			draw_set_transform(gpos, 0.0, Vector2(1.65, 0.82))
-			draw_circle(Vector2.ZERO, r * 0.85, Color(1.0, 0.68, 0.26, 0.14 * a))
-			draw_circle(Vector2.ZERO, r * 0.50, Color(1.0, 0.80, 0.42, 0.20 * a))
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-			# 2. 灯头 / 店窗璀璨多层暖光辉光
-			draw_circle(pos, r, Color(1.0, 0.68, 0.24, 0.14 * a))
-			draw_circle(pos, r * 0.65, Color(1.0, 0.78, 0.38, 0.24 * a))
-			draw_circle(pos, r * 0.34, Color(1.0, 0.90, 0.62, 0.40 * a))
 			if kind == "lamp":
-				# 复古路灯明亮灯芯 + 轻柔星芒
-				draw_circle(pos, r * 0.14, Color(1.0, 0.98, 0.86, 0.72 * a))
-				var ray: float = r * 0.30
-				draw_line(pos + Vector2(-ray, 0.0), pos + Vector2(ray, 0.0), Color(1.0, 0.95, 0.76, 0.34 * a), 2.2, true)
-				draw_line(pos + Vector2(0.0, -ray), pos + Vector2(0.0, ray), Color(1.0, 0.95, 0.76, 0.34 * a), 2.2, true)
-			else:
-				draw_circle(pos, r * 0.16, Color(1.0, 0.95, 0.78, 0.44 * a))
+				# 路灯下方轻柔等距暖光池
+				draw_set_transform(gpos, 0.0, Vector2(1.6, 0.8))
+				draw_circle(Vector2.ZERO, 44.0 * breath, Color(1.0, 0.70, 0.28, 0.075 * a))
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-		# 3. 傍晚/夜市草坪与树荫间的金色萤火虫
+				# 复古路灯精致灯芯与轻柔十字星芒（小半径高辨识度，绝不遮挡建筑）
+				draw_circle(pos, r, Color(1.0, 0.72, 0.28, 0.14 * a))
+				draw_circle(pos, r * 0.55, Color(1.0, 0.86, 0.52, 0.26 * a))
+				draw_circle(pos, r * 0.24, Color(1.0, 0.97, 0.84, 0.52 * a))
+				var ray: float = r * 0.52
+				draw_line(pos + Vector2(-ray, 0.0), pos + Vector2(ray, 0.0), Color(1.0, 0.93, 0.72, 0.26 * a), 1.8, true)
+				draw_line(pos + Vector2(0.0, -ray), pos + Vector2(0.0, ray), Color(1.0, 0.93, 0.72, 0.26 * a), 1.8, true)
+			else:
+				# 店铺门前仅一层极轻柔的暖色晕染（主照明交给 PointLight2D，防止建筑轮廓发白）
+				draw_set_transform(gpos, 0.0, Vector2(1.6, 0.8))
+				draw_circle(Vector2.ZERO, 52.0 * breath, Color(1.0, 0.68, 0.26, 0.065 * a))
+				draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+		# 傍晚/夜市草坪与树荫间的金色萤火虫
 		for ff in _fireflies:
 			var base: Vector2 = ff["base"] as Vector2
 			var ph: float = float(ff["phase"])
@@ -549,16 +548,16 @@ class _LanternGlowLayer extends Node2D:
 			)
 			var fr: float = float(ff["radius"])
 			var fa: float = _intensity * blink
-			draw_circle(fpos, fr * 3.4, Color(1.0, 0.86, 0.36, 0.16 * fa))
-			draw_circle(fpos, fr * 1.6, Color(1.0, 0.94, 0.58, 0.42 * fa))
-			draw_circle(fpos, fr * 0.72, Color(1.0, 1.0, 0.88, 0.85 * fa))
+			draw_circle(fpos, fr * 3.0, Color(1.0, 0.86, 0.36, 0.14 * fa))
+			draw_circle(fpos, fr * 1.4, Color(1.0, 0.94, 0.58, 0.38 * fa))
+			draw_circle(fpos, fr * 0.68, Color(1.0, 1.0, 0.88, 0.80 * fa))
 
 
-## 轻量化全屏天气粒子 + 傍晚晚霞/夜空星点暗角控件（零外置贴图，不阻塞输入）
+## 轻量化全屏天气粒子 + 顺滑无条纹夜空星点渐变控件（零外置贴图，不阻塞输入）
 class _WeatherParticleControl extends Control:
 	const RAIN_COUNT: int = 58
 	const SAKURA_COUNT: int = 38
-	const STAR_COUNT: int = 26
+	const STAR_COUNT: int = 28
 	const SAKURA_COLORS: Array[Color] = [
 		Color("#FFB7C9"),
 		Color("#FFC9D9"),
@@ -576,10 +575,31 @@ class _WeatherParticleControl extends Control:
 	var _petals: Array[Dictionary] = []
 	var _stars: Array[Dictionary] = []
 	var _initialized_size: Vector2 = Vector2.ZERO
+	var _night_sky_grad: GradientTexture2D
+	var _evening_sky_grad: GradientTexture2D
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_night_sky_grad = _make_vertical_gradient(Color(0.08, 0.12, 0.28, 0.34), Color(0.08, 0.12, 0.28, 0.0))
+		_evening_sky_grad = _make_vertical_gradient(Color(0.95, 0.52, 0.28, 0.14), Color(0.95, 0.52, 0.28, 0.0))
 		_ensure_particles(true)
+
+	func _make_vertical_gradient(top_col: Color, bottom_col: Color) -> GradientTexture2D:
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
+		g.colors = PackedColorArray([
+			top_col,
+			Color(top_col.r, top_col.g, top_col.b, top_col.a * 0.32),
+			bottom_col,
+		])
+		var tex := GradientTexture2D.new()
+		tex.gradient = g
+		tex.width = 4
+		tex.height = 128
+		tex.fill = GradientTexture2D.FILL_LINEAR
+		tex.fill_from = Vector2(0.5, 0.0)
+		tex.fill_to = Vector2(0.5, 1.0)
+		return tex
 
 	func set_weather(weather_id: String, immediate: bool = false) -> void:
 		_weather_id = weather_id
@@ -672,8 +692,8 @@ class _WeatherParticleControl extends Control:
 			_stars.clear()
 			for _i in range(STAR_COUNT):
 				_stars.append({
-					"pos": Vector2(randf_range(24.0, area.x - 24.0), randf_range(28.0, area.y * 0.28)),
-					"radius": randf_range(1.6, 3.2),
+					"pos": Vector2(randf_range(24.0, area.x - 24.0), randf_range(24.0, area.y * 0.24)),
+					"radius": randf_range(1.6, 3.0),
 					"freq": randf_range(1.4, 3.4),
 					"phase": randf_range(0.0, TAU),
 				})
@@ -710,28 +730,20 @@ class _WeatherParticleControl extends Control:
 	func _draw() -> void:
 		var area: Vector2 = _get_area_size()
 
-		# 1. 傍晚柔橘晚霞顶缘薄光
-		if _evening_alpha > 0.005:
-			for step in range(4):
-				var band_h: float = area.y * 0.075
-				var band_a: float = (0.11 - float(step) * 0.024) * _evening_alpha
-				draw_rect(Rect2(0.0, float(step) * band_h, area.x, band_h), Color(0.98, 0.54, 0.30, maxf(0.0, band_a)), true)
+		# 1. 傍晚柔橘晚霞顺滑顶光（GradientTexture2D，绝无阶梯条纹）
+		if _evening_alpha > 0.005 and _evening_sky_grad != null:
+			draw_texture_rect(_evening_sky_grad, Rect2(0.0, 0.0, area.x, area.y * 0.34), false, Color(1.0, 1.0, 1.0, _evening_alpha))
 
-		# 2. 夜市温柔深蓝星夜顶缘渐变 + 闪烁小星星
-		if _night_alpha > 0.005:
-			for step in range(5):
-				var band_h: float = area.y * 0.072
-				var band_a: float = (0.28 - float(step) * 0.052) * _night_alpha
-				draw_rect(Rect2(0.0, float(step) * band_h, area.x, band_h), Color(0.09, 0.13, 0.28, maxf(0.0, band_a)), true)
-			# 底部轻微夜幕暗角
-			draw_rect(Rect2(0.0, area.y * 0.86, area.x, area.y * 0.14), Color(0.08, 0.12, 0.26, 0.16 * _night_alpha), true)
+		# 2. 夜市温柔深蓝星夜顺滑顶渐变 + 闪烁小星星
+		if _night_alpha > 0.005 and _night_sky_grad != null:
+			draw_texture_rect(_night_sky_grad, Rect2(0.0, 0.0, area.x, area.y * 0.38), false, Color(1.0, 1.0, 1.0, _night_alpha))
 			for st in _stars:
 				var sp: Vector2 = st["pos"] as Vector2
 				var sr: float = float(st["radius"])
 				var tw: float = 0.35 + 0.65 * (0.5 + 0.5 * sin(_time_sec * float(st["freq"]) + float(st["phase"])))
 				var sa: float = _night_alpha * tw
-				draw_circle(sp, sr * 2.2, Color(0.95, 0.96, 1.0, 0.16 * sa))
-				draw_circle(sp, sr, Color(1.0, 0.98, 0.88, 0.82 * sa))
+				draw_circle(sp, sr * 2.1, Color(0.95, 0.96, 1.0, 0.14 * sa))
+				draw_circle(sp, sr, Color(1.0, 0.98, 0.88, 0.78 * sa))
 
 		# 3. 动态天气粒子（斜雨丝 / 樱花花瓣）
 		if _active_alpha <= 0.005:
