@@ -1,21 +1,37 @@
 extends Node2D
 
-## 2.5D 猫咪生活小镇主场景（等距建造、Y-Sort 建筑、AStarGrid2D 小猫逛街、小游戏桥接）
+## 2.5D 猫咪生活小镇主场景（等距建造、Y-Sort 建筑、AStarGrid2D 小猫逛街、流浪猫救助、图鉴派驻、编辑建筑与离线收益）
 
 const BUILDING_SCRIPT := preload("res://world/town_building.gd")
 const PROP_SCRIPT := preload("res://world/town_prop.gd")
 const ANIMAL_SCENE := preload("res://world/agents/animal_agent.tscn")
+const STRAY_CAT_SCRIPT := preload("res://world/stray_cat_agent.gd")
+const ROSTER_PANEL_SCRIPT := preload("res://ui/resident_roster_panel.gd")
+const OFFLINE_POPUP_SCRIPT := preload("res://ui/offline_earnings_popup.gd")
+
+const MAX_STRAY_CATS: int = 2
+const STRAY_INITIAL_DELAY: float = 3.0
+const STRAY_RESPAWN_DELAY: float = 35.0
+const CORE_BUILDING_IDS: Array[String] = [
+	"producer_pier",
+	"shop_cat_meal",
+	"shop_grooming",
+	"shop_grilled_fish",
+]
 
 @onready var _ground: Node2D = $IsoGround
 @onready var _ysort_objects: Node2D = $YSortObjects
 @onready var _camera: Camera2D = $TownCamera
+@onready var _hud: CanvasLayer = $HUD
 @onready var _top_hbox: HBoxContainer = $HUD/TopBar/HBox
 @onready var _resource_label: Label = $HUD/TopBar/HBox/ResourceLabel
 @onready var _toast_label: Label = $HUD/ToastLabel
+@onready var _bottom_bar: PanelContainer = $HUD/BottomBar
 @onready var _build_vbox: VBoxContainer = $HUD/BottomBar/VBox
 @onready var _build_grid: GridContainer = $HUD/BottomBar/VBox/BuildGrid
 @onready var _minigame_layer: CanvasLayer = $MinigameLayer
 
+var _overlay_layer: CanvasLayer
 var _astar := AStarGrid2D.new()
 var _road_list: Array[Vector2i] = []
 var _occupied_cells: Dictionary = {} # Vector2i -> building_node
@@ -23,29 +39,62 @@ var _building_nodes: Dictionary = {} # building_id -> Array[Node2D]
 var _pending_build_id: String = ""
 var _toast_timer: float = 0.0
 
+# 街角脏流浪猫刷新状态
+var _stray_cats: Array[Node2D] = []
+var _active_rescue_stray: Node2D = null
+var _stray_spawn_timer: float = STRAY_INITIAL_DELAY
+
+# 建筑编辑模式（移动 / 拆除）状态
+var _edit_mode: bool = false
+var _selected_edit_building: Node2D = null
+var _is_moving_building: bool = false
+var _edit_toggle_btn: Button
+var _edit_action_bar: PanelContainer
+var _edit_info_label: Label
+var _edit_move_btn: Button
+var _edit_demolish_btn: Button
+
 
 func _ready() -> void:
+	_overlay_layer = CanvasLayer.new()
+	_overlay_layer.name = "OverlayLayer"
+	_overlay_layer.layer = 8
+	add_child(_overlay_layer)
+
+	# 稍微增加底部栏高度，给「猫咪图鉴」「编辑建筑」「取消建造」留足触控空间
+	_bottom_bar.offset_top = -284.0
+
 	_setup_astar()
 	_setup_hud_buttons()
+	_setup_edit_action_bar()
 	_connect_signals()
 
 	# 聚焦到小镇中央
 	_camera.position = IsoGrid.grid_to_world(Vector2i(6, 6))
 
 	# 优先读取本地存档，否则初始化完整开场小镇（3家核心店 + 钓鱼码头 + 猫爬架）
-	var loaded := SaveManager.load_game()
-	if SaveManager.apply_loaded_data(loaded) and not loaded.get("buildings", []).is_empty():
-		for b_entry in loaded["buildings"]:
+	var loaded: Dictionary = SaveManager.load_game()
+	var prev_saved_unix: int = int(loaded.get("last_saved_unix", 0))
+	var raw_buildings_var: Variant = loaded.get("buildings", [])
+	var raw_buildings: Array = raw_buildings_var as Array if typeof(raw_buildings_var) == TYPE_ARRAY else []
+
+	if SaveManager.apply_loaded_data(loaded) and not raw_buildings.is_empty():
+		GameManager.placed_buildings.clear()
+		for b_entry_var in raw_buildings:
+			if typeof(b_entry_var) != TYPE_DICTIONARY:
+				continue
+			var b_entry: Dictionary = b_entry_var as Dictionary
 			var bid: String = str(b_entry.get("building_id", ""))
 			if GameManager.building_catalog.has(bid):
 				var cell := Vector2i(int(b_entry.get("x", 4)), int(b_entry.get("y", 4)))
-				var lv := int(b_entry.get("level", GameManager.get_shop_level(bid)))
+				var lv: int = int(b_entry.get("level", GameManager.get_shop_level(bid)))
 				_place_building_internal(bid, cell, true, lv)
-		_ensure_starter_spots_present()
+		_ensure_starter_spots_present(false)
+		_check_and_show_offline_earnings(prev_saved_unix)
 		SaveManager.save_game()
 		GameManager.show_toast("欢迎回到猫咪生活小镇！3 家店铺与码头已就位，直接点击开玩~")
 	else:
-		_ensure_starter_spots_present()
+		_ensure_starter_spots_present(true)
 		SaveManager.save_game()
 		GameManager.show_toast("欢迎来到猫咪生活小镇！直接点击 3 家店铺或钓鱼码头开玩~")
 
@@ -63,12 +112,28 @@ func _process(delta: float) -> void:
 		if _toast_timer <= 0.0:
 			_toast_label.visible = false
 
-	# 建造模式实时显示网格预览
-	if _pending_build_id != "" and not MiniGameBridge.is_in_minigame:
-		var hovered_cell := IsoGrid.world_to_grid(get_global_mouse_position())
-		var b_data: BuildingData = GameManager.building_catalog[_pending_build_id]
-		var cells := _get_footprint_cells(hovered_cell, b_data.footprint)
-		_ground.set_build_preview(cells, _can_place_building(b_data, hovered_cell))
+	# 街角流浪猫定时刷新（开局不久刷出第 1 只，最多同时存在 2 只，救助后约 35 秒补刷）
+	_prune_invalid_strays()
+	if not MiniGameBridge.is_in_minigame and _stray_cats.size() < MAX_STRAY_CATS:
+		_stray_spawn_timer -= delta
+		if _stray_spawn_timer <= 0.0:
+			_spawn_stray_cat()
+			_stray_spawn_timer = STRAY_RESPAWN_DELAY
+
+	# 建造模式 / 移动建筑模式实时显示网格预览
+	if not MiniGameBridge.is_in_minigame:
+		if _pending_build_id != "":
+			var hovered_cell: Vector2i = IsoGrid.world_to_grid(get_global_mouse_position())
+			var b_data: BuildingData = GameManager.building_catalog[_pending_build_id] as BuildingData
+			if b_data != null:
+				var cells: Array[Vector2i] = _get_footprint_cells(hovered_cell, b_data.footprint)
+				_ground.set_build_preview(cells, _can_place_building(b_data, hovered_cell))
+		elif _edit_mode and _is_moving_building and _selected_edit_building != null and is_instance_valid(_selected_edit_building):
+			var hovered_cell: Vector2i = IsoGrid.world_to_grid(get_global_mouse_position())
+			var b_data: BuildingData = _selected_edit_building.data
+			if b_data != null:
+				var cells: Array[Vector2i] = _get_footprint_cells(hovered_cell, b_data.footprint)
+				_ground.set_build_preview(cells, _can_move_building_to(_selected_edit_building, hovered_cell))
 
 
 func _setup_astar() -> void:
@@ -88,12 +153,12 @@ func _setup_astar() -> void:
 
 func _spawn_ambient_props() -> void:
 	# 1. 中央广场鱼形喷泉
-	var fountain := PROP_SCRIPT.new()
+	var fountain: Node2D = PROP_SCRIPT.new()
 	fountain.setup("prop_fish_fountain", IsoGrid.grid_to_world(Vector2i(6, 6)), 0.36, 22.0, 44.0, true)
 	_ysort_objects.add_child(fountain)
 
 	# 2. 东侧断桥预告（未来狗狗公园区入口）
-	var bridge := PROP_SCRIPT.new()
+	var bridge: Node2D = PROP_SCRIPT.new()
 	bridge.setup("prop_broken_bridge", IsoGrid.grid_to_world(Vector2i(_ground.MAP_SIZE, 6)) + Vector2(12, 8), 0.44, 24.0, 40.0, false)
 	_ysort_objects.add_child(bridge)
 
@@ -104,7 +169,7 @@ func _spawn_ambient_props() -> void:
 	]
 	for tc in tree_cells:
 		if not _occupied_cells.has(tc):
-			var tree := PROP_SCRIPT.new()
+			var tree: Node2D = PROP_SCRIPT.new()
 			tree.setup("prop_tree_bush", IsoGrid.grid_to_world(tc), 0.36, 16.0, 32.0, true)
 			_ysort_objects.add_child(tree)
 
@@ -114,7 +179,7 @@ func _spawn_ambient_props() -> void:
 	]
 	for lc in lamp_cells:
 		if not _occupied_cells.has(lc):
-			var lamp := PROP_SCRIPT.new()
+			var lamp: Node2D = PROP_SCRIPT.new()
 			lamp.setup("prop_street_lamp", IsoGrid.grid_to_world(lc), 0.30, 14.0, 18.0, true)
 			_ysort_objects.add_child(lamp)
 
@@ -122,14 +187,14 @@ func _spawn_ambient_props() -> void:
 	var bench_cells: Array[Vector2i] = [Vector2i(8, 10), Vector2i(3, 8)]
 	for bc in bench_cells:
 		if not _occupied_cells.has(bc):
-			var bench := PROP_SCRIPT.new()
+			var bench: Node2D = PROP_SCRIPT.new()
 			bench.setup("prop_cardboard_bench", IsoGrid.grid_to_world(bc), 0.32, 16.0, 30.0, true)
 			_ysort_objects.add_child(bench)
 
 
 func _setup_hud_buttons() -> void:
 	for bid in ["shop_cat_meal", "shop_grooming", "shop_grilled_fish", "decor_cat_tree"]:
-		var data: BuildingData = GameManager.building_catalog[bid]
+		var data: BuildingData = GameManager.building_catalog[bid] as BuildingData
 		var btn := Button.new()
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.custom_minimum_size = Vector2(0, 74)
@@ -137,21 +202,45 @@ func _setup_hud_buttons() -> void:
 		btn.text = "建 %s (%d)" % [data.display_name, data.build_cost]
 		btn.pressed.connect(func() -> void:
 			AudioManager.play_sfx("ui_click")
+			_exit_edit_mode(false)
 			_pending_build_id = bid
 			GameManager.show_toast("点击草地空位放置「%s」" % data.display_name)
 		)
 		_build_grid.add_child(btn)
 
+	# 底部功能行：猫咪图鉴 / 编辑建筑 / 取消建造
+	var action_row := HBoxContainer.new()
+	action_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	action_row.add_theme_constant_override("separation", 12)
+	_build_vbox.add_child(action_row)
+
+	var roster_btn := Button.new()
+	roster_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	roster_btn.custom_minimum_size = Vector2(0, 64)
+	roster_btn.add_theme_font_size_override("font_size", 23)
+	roster_btn.text = "猫咪图鉴"
+	roster_btn.pressed.connect(_on_roster_button_pressed)
+	action_row.add_child(roster_btn)
+
+	_edit_toggle_btn = Button.new()
+	_edit_toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_edit_toggle_btn.custom_minimum_size = Vector2(0, 64)
+	_edit_toggle_btn.add_theme_font_size_override("font_size", 23)
+	_edit_toggle_btn.text = "编辑建筑"
+	_edit_toggle_btn.pressed.connect(_on_edit_toggle_pressed)
+	action_row.add_child(_edit_toggle_btn)
+
 	var cancel_btn := Button.new()
 	cancel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cancel_btn.custom_minimum_size = Vector2(0, 56)
-	cancel_btn.add_theme_font_size_override("font_size", 22)
+	cancel_btn.custom_minimum_size = Vector2(0, 64)
+	cancel_btn.add_theme_font_size_override("font_size", 23)
 	cancel_btn.text = "取消建造"
 	cancel_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("ui_click")
 		_cancel_build_mode()
+		_exit_edit_mode(false)
 	)
-	_build_vbox.add_child(cancel_btn)
+	action_row.add_child(cancel_btn)
 
 	# 顶部栏快捷音频开关，方便随时试听或静音
 	var audio_btn := Button.new()
@@ -159,12 +248,80 @@ func _setup_hud_buttons() -> void:
 	audio_btn.add_theme_font_size_override("font_size", 24)
 	audio_btn.text = "声音: 开"
 	audio_btn.pressed.connect(func() -> void:
-		var enabled := AudioManager.toggle_mute()
+		var enabled: bool = AudioManager.toggle_mute()
 		audio_btn.text = "声音: 开" if enabled else "声音: 关"
 		if enabled:
 			AudioManager.play_sfx("ui_click")
 	)
 	_top_hbox.add_child(audio_btn)
+
+
+func _setup_edit_action_bar() -> void:
+	_edit_action_bar = PanelContainer.new()
+	_edit_action_bar.visible = false
+	_edit_action_bar.anchor_left = 0.0
+	_edit_action_bar.anchor_right = 1.0
+	_edit_action_bar.anchor_top = 1.0
+	_edit_action_bar.anchor_bottom = 1.0
+	_edit_action_bar.offset_left = 20.0
+	_edit_action_bar.offset_right = -20.0
+	_edit_action_bar.offset_top = -418.0
+	_edit_action_bar.offset_bottom = -298.0
+	_edit_action_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_edit_action_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color("#FFF8EC", 0.97)
+	style.border_color = Color("#4A3525")
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(18)
+	style.content_margin_left = 16.0
+	style.content_margin_right = 16.0
+	style.content_margin_top = 10.0
+	style.content_margin_bottom = 10.0
+	_edit_action_bar.add_theme_stylebox_override("panel", style)
+	_hud.add_child(_edit_action_bar)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	_edit_action_bar.add_child(vbox)
+
+	_edit_info_label = Label.new()
+	_edit_info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_edit_info_label.add_theme_color_override("font_color", Color("#4A3525"))
+	_edit_info_label.add_theme_font_size_override("font_size", 22)
+	vbox.add_child(_edit_info_label)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", 12)
+	vbox.add_child(btn_row)
+
+	_edit_move_btn = Button.new()
+	_edit_move_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_edit_move_btn.custom_minimum_size = Vector2(0, 56)
+	_edit_move_btn.add_theme_font_size_override("font_size", 22)
+	_edit_move_btn.text = "移动建筑"
+	_edit_move_btn.pressed.connect(_on_move_selected_pressed)
+	btn_row.add_child(_edit_move_btn)
+
+	_edit_demolish_btn = Button.new()
+	_edit_demolish_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_edit_demolish_btn.custom_minimum_size = Vector2(0, 56)
+	_edit_demolish_btn.add_theme_font_size_override("font_size", 22)
+	_edit_demolish_btn.text = "拆除返还50%"
+	_edit_demolish_btn.pressed.connect(_on_demolish_selected_pressed)
+	btn_row.add_child(_edit_demolish_btn)
+
+	var edit_cancel_btn := Button.new()
+	edit_cancel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	edit_cancel_btn.custom_minimum_size = Vector2(0, 56)
+	edit_cancel_btn.add_theme_font_size_override("font_size", 22)
+	edit_cancel_btn.text = "取消"
+	edit_cancel_btn.pressed.connect(func() -> void:
+		AudioManager.play_sfx("ui_click")
+		_clear_edit_selection()
+	)
+	btn_row.add_child(edit_cancel_btn)
 
 
 func _connect_signals() -> void:
@@ -175,12 +332,167 @@ func _connect_signals() -> void:
 	GameManager.fever_updated.connect(_on_fever_updated)
 	GameManager.shop_level_changed.connect(_on_shop_level_changed)
 	MiniGameBridge.minigame_requested.connect(_on_minigame_requested)
+	MiniGameBridge.minigame_completed.connect(_on_minigame_completed)
+
+
+func _on_roster_button_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
+	_cancel_build_mode()
+	_exit_edit_mode(false)
+	if _overlay_layer.get_child_count() > 0:
+		return
+	var panel: Control = ROSTER_PANEL_SCRIPT.new()
+	_overlay_layer.add_child(panel)
+
+
+func _on_edit_toggle_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
+	if _edit_mode:
+		_exit_edit_mode(true)
+	else:
+		_cancel_build_mode()
+		_edit_mode = true
+		_edit_toggle_btn.text = "退出编辑"
+		GameManager.show_toast("已进入编辑模式：点击任意建筑可移动或拆除")
+
+
+func _exit_edit_mode(show_tip: bool) -> void:
+	if not _edit_mode:
+		return
+	_edit_mode = false
+	_clear_edit_selection()
+	if _edit_toggle_btn != null:
+		_edit_toggle_btn.text = "编辑建筑"
+	if show_tip:
+		GameManager.show_toast("已退出建筑编辑模式")
+
+
+func _select_building_for_edit(b_node: Node2D) -> void:
+	_clear_edit_selection()
+	_selected_edit_building = b_node
+	_is_moving_building = false
+	_selected_edit_building.modulate = Color(1.14, 1.07, 0.88, 1.0)
+	_selected_edit_building.play_tap_bounce()
+	AudioManager.play_sfx("ui_click")
+
+	var b_data: BuildingData = b_node.data
+	var refund: int = int(floor(float(b_data.build_cost) * 0.5))
+	_edit_info_label.text = "已选中：%s Lv.%d（选择操作）" % [b_data.display_name, b_node.level]
+	_edit_move_btn.text = "移动建筑"
+	_edit_demolish_btn.text = "拆除返还50%% (+%d)" % refund if refund > 0 else "拆除返还50%"
+	_edit_action_bar.visible = true
+	_ground.set_build_preview(b_node.get_occupied_cells(), true)
+
+
+func _clear_edit_selection() -> void:
+	if _selected_edit_building != null and is_instance_valid(_selected_edit_building):
+		_selected_edit_building.modulate = Color.WHITE
+	_selected_edit_building = null
+	_is_moving_building = false
+	if _edit_action_bar != null:
+		_edit_action_bar.visible = false
+	_ground.clear_build_preview()
+
+
+func _on_move_selected_pressed() -> void:
+	if _selected_edit_building == null or not is_instance_valid(_selected_edit_building):
+		return
+	AudioManager.play_sfx("ui_click")
+	_is_moving_building = true
+	var b_data: BuildingData = _selected_edit_building.data
+	_edit_info_label.text = "正在移动「%s」：请点击目标空位" % b_data.display_name
+	_edit_move_btn.text = "点击空位确认"
+	GameManager.show_toast("请点击地图空位放置「%s」" % b_data.display_name)
+
+
+func _on_demolish_selected_pressed() -> void:
+	if _selected_edit_building == null or not is_instance_valid(_selected_edit_building):
+		return
+	var b_node: Node2D = _selected_edit_building
+	var b_data: BuildingData = b_node.data
+	var bid: String = b_data.building_id
+	var nodes_for_id: Array = _building_nodes.get(bid, []) as Array
+
+	# 禁止拆除最后一座核心店铺或唯一钓鱼码头，避免玩法卡死
+	if (bid in CORE_BUILDING_IDS) and nodes_for_id.size() <= 1:
+		AudioManager.play_sfx("cat_grumpy", -3.0, 0.05)
+		GameManager.show_toast("「%s」是小镇唯一核心建筑，不可拆除（可以先移动位置哦~）" % b_data.display_name)
+		return
+
+	var refund: int = int(floor(float(b_data.build_cost) * 0.5))
+	for c in b_node.get_occupied_cells():
+		if _occupied_cells.get(c) == b_node:
+			_occupied_cells.erase(c)
+
+	nodes_for_id.erase(b_node)
+	GameManager.remove_building(bid, b_node.grid_origin)
+	if nodes_for_id.is_empty():
+		ResidentManager.unassign_staff(bid)
+
+	_clear_edit_selection()
+	b_node.queue_free()
+
+	if refund > 0:
+		EconomyManager.add_coins(refund)
+	AudioManager.play_sfx("coin_earn", -1.5, 0.05)
+	SaveManager.save_game()
+	GameManager.show_toast("已拆除「%s」，返还 +%d 小鱼干！" % [b_data.display_name, refund])
+
+
+func _can_move_building_to(b_node: Node2D, origin_cell: Vector2i) -> bool:
+	var b_data: BuildingData = b_node.data
+	var cells: Array[Vector2i] = _get_footprint_cells(origin_cell, b_data.footprint)
+	for c in cells:
+		if not _ground.is_inside_map(c):
+			return false
+		if _ground.is_road(c):
+			return false
+		if _occupied_cells.has(c) and _occupied_cells[c] != b_node:
+			return false
+		if b_data.building_id == "producer_pier":
+			if not _ground.is_water(c):
+				return false
+		elif _ground.is_water(c):
+			return false
+	return true
+
+
+func _try_commit_building_move(new_origin: Vector2i) -> void:
+	if _selected_edit_building == null or not is_instance_valid(_selected_edit_building):
+		_clear_edit_selection()
+		return
+	var b_node: Node2D = _selected_edit_building
+	var b_data: BuildingData = b_node.data
+	if not _can_move_building_to(b_node, new_origin):
+		AudioManager.play_sfx("cat_grumpy", -4.0, 0.05)
+		var terrain_hint: String = "空闲水域" if b_data.building_id == "producer_pier" else "空闲草地"
+		GameManager.show_toast("这里不能放置，请选择%s位置" % terrain_hint)
+		return
+
+	var old_origin: Vector2i = b_node.grid_origin
+	for c in b_node.get_occupied_cells():
+		if _occupied_cells.get(c) == b_node:
+			_occupied_cells.erase(c)
+
+	b_node.setup(b_data, new_origin, b_node.level)
+	for c in b_node.get_occupied_cells():
+		_occupied_cells[c] = b_node
+
+	GameManager.move_building(b_data.building_id, old_origin, new_origin)
+	b_node.play_tap_bounce()
+	AudioManager.play_sfx("build_place", -1.0, 0.03)
+	SaveManager.save_game()
+	_clear_edit_selection()
+	GameManager.show_toast("已将「%s」移动到新位置！" % b_data.display_name)
 
 
 func _on_world_tapped(world_pos: Vector2) -> void:
-	var cell := IsoGrid.world_to_grid(world_pos)
+	if _overlay_layer != null and _overlay_layer.get_child_count() > 0:
+		return
+
+	var cell: Vector2i = IsoGrid.world_to_grid(world_pos)
 	if _pending_build_id != "":
-		var b_data: BuildingData = GameManager.building_catalog[_pending_build_id]
+		var b_data: BuildingData = GameManager.building_catalog[_pending_build_id] as BuildingData
 		if not _can_place_building(b_data, cell):
 			GameManager.show_toast("这里不能建造（需放在空闲草地上）")
 			return
@@ -195,11 +507,148 @@ func _on_world_tapped(world_pos: Vector2) -> void:
 		_cancel_build_mode()
 		return
 
+	# 编辑模式：选择建筑 / 确认移动落点
+	if _edit_mode:
+		if _is_moving_building and _selected_edit_building != null and is_instance_valid(_selected_edit_building):
+			_try_commit_building_move(cell)
+			return
+		if _occupied_cells.has(cell):
+			var b_node: Node2D = _occupied_cells[cell] as Node2D
+			if b_node != null:
+				_select_building_for_edit(b_node)
+		else:
+			_clear_edit_selection()
+		return
+
+	# 普通模式：优先检测是否点中街角脏流浪猫
+	var tapped_stray: Node2D = _find_stray_at(world_pos)
+	if tapped_stray != null:
+		_interact_with_stray_cat(tapped_stray)
+		return
+
 	# 非建造模式：检查是否点中建筑
 	if _occupied_cells.has(cell):
-		var b_node: Node2D = _occupied_cells[cell]
-		b_node.play_tap_bounce()
-		_interact_with_building(b_node)
+		var b_node: Node2D = _occupied_cells[cell] as Node2D
+		if b_node != null:
+			b_node.play_tap_bounce()
+			_interact_with_building(b_node)
+
+
+func _find_stray_at(world_pos: Vector2) -> Node2D:
+	_prune_invalid_strays()
+	var closest: Node2D = null
+	var closest_dist: float = INF
+	for stray in _stray_cats:
+		if stray.has_method("is_point_inside") and bool(stray.call("is_point_inside", world_pos)):
+			var d: float = world_pos.distance_to(stray.global_position)
+			if d < closest_dist:
+				closest_dist = d
+				closest = stray
+	return closest
+
+
+func _interact_with_stray_cat(stray: Node2D) -> void:
+	if stray == null or not is_instance_valid(stray):
+		return
+	stray.play_tap_bounce()
+	AudioManager.play_sfx("cat_happy", -1.5, 0.06)
+	AudioManager.play_sfx("ui_click")
+	_active_rescue_stray = stray
+
+	var sp: SpeciesData = stray.species
+	var grooming_data: BuildingData = GameManager.building_catalog.get("shop_grooming") as BuildingData
+	var ctx := MiniGameContext.new()
+	ctx.building_id = "shop_grooming"
+	ctx.building_name = grooming_data.display_name if grooming_data != null else "蓬松洗护屋"
+	ctx.building_level = GameManager.get_shop_level("shop_grooming")
+	ctx.available_fish = EconomyManager.fish
+	ctx.trigger_reason = "stray_rescue"
+	ctx.target_species_id = sp.species_id if sp != null else ""
+	var assigned: SpeciesData = ResidentManager.get_assigned_species("shop_grooming")
+	if assigned != null:
+		ctx.assigned_staff_ids = [assigned.species_id]
+	MiniGameBridge.launch_minigame(ctx)
+
+
+func _spawn_stray_cat() -> void:
+	if _road_list.is_empty():
+		return
+	var active_ids: Array[String] = []
+	var used_cells: Dictionary = {}
+	for s in _stray_cats:
+		if is_instance_valid(s):
+			if s.species != null:
+				active_ids.append(s.species.species_id)
+			used_cells[s.current_cell] = true
+
+	var stray_id: String = ResidentManager.pick_next_stray_species_id(active_ids)
+	var sp: SpeciesData = ResidentManager.species_catalog.get(stray_id) as SpeciesData
+	if sp == null:
+		return
+
+	# 优先挑靠近十字主街中心的空闲路格，让玩家一眼看见
+	var candidate_cells: Array[Vector2i] = []
+	for c in _road_list:
+		if not used_cells.has(c) and c.x >= 3 and c.x <= 10 and c.y >= 3 and c.y <= 10:
+			candidate_cells.append(c)
+	var start_cell: Vector2i = candidate_cells[randi() % candidate_cells.size()] if not candidate_cells.is_empty() else _road_list[randi() % _road_list.size()]
+
+	var stray: Node2D = STRAY_CAT_SCRIPT.new()
+	stray.setup(sp, _astar, _road_list, start_cell)
+	_ysort_objects.add_child(stray)
+	_stray_cats.append(stray)
+
+
+func _prune_invalid_strays() -> void:
+	for i in range(_stray_cats.size() - 1, -1, -1):
+		if not is_instance_valid(_stray_cats[i]):
+			_stray_cats.remove_at(i)
+
+
+func _on_minigame_completed(result: MiniGameResult) -> void:
+	if result == null:
+		return
+	if result.building_id == "shop_grooming":
+		if result.completed:
+			var removed: bool = false
+			if _active_rescue_stray != null and is_instance_valid(_active_rescue_stray):
+				_stray_cats.erase(_active_rescue_stray)
+				_active_rescue_stray.queue_free()
+				removed = true
+			elif result.rescued_species_id != "":
+				_prune_invalid_strays()
+				for stray in _stray_cats:
+					if stray.species != null and stray.species.species_id == result.rescued_species_id:
+						_stray_cats.erase(stray)
+						stray.queue_free()
+						removed = true
+						break
+			if removed:
+				_stray_spawn_timer = STRAY_RESPAWN_DELAY
+		_active_rescue_stray = null
+
+
+func _check_and_show_offline_earnings(prev_saved_unix: int) -> void:
+	if prev_saved_unix <= 0:
+		return
+	var now_unix: int = int(Time.get_unix_time_from_system())
+	var elapsed_sec: int = now_unix - prev_saved_unix
+	if elapsed_sec < 60:
+		return
+	var calc: Dictionary = GameManager.calculate_offline_earnings(elapsed_sec)
+	var earned_coins: int = int(calc.get("coins", 0))
+	var earned_fish: int = int(calc.get("fish", 0))
+	var was_capped: bool = bool(calc.get("was_capped", false))
+	if earned_coins <= 0 and earned_fish <= 0:
+		return
+	if earned_coins > 0:
+		EconomyManager.add_coins(earned_coins)
+	if earned_fish > 0:
+		EconomyManager.add_fish(earned_fish)
+
+	var popup: Control = OFFLINE_POPUP_SCRIPT.new()
+	popup.setup(elapsed_sec, earned_coins, earned_fish, was_capped)
+	_overlay_layer.add_child(popup)
 
 
 func _interact_with_building(b_node: Node2D) -> void:
@@ -217,6 +666,9 @@ func _interact_with_building(b_node: Node2D) -> void:
 		ctx.building_name = b_data.display_name
 		ctx.building_level = b_node.level
 		ctx.available_fish = EconomyManager.fish
+		var assigned: SpeciesData = ResidentManager.get_assigned_species(b_data.building_id)
+		if assigned != null:
+			ctx.assigned_staff_ids = [assigned.species_id]
 		MiniGameBridge.launch_minigame(ctx)
 		return
 	AudioManager.play_sfx("cat_happy", -3.0, 0.08)
@@ -224,38 +676,40 @@ func _interact_with_building(b_node: Node2D) -> void:
 
 
 func _on_minigame_requested(ctx: MiniGameContext) -> void:
-	var b_data: BuildingData = GameManager.building_catalog.get(ctx.building_id)
+	var b_data: BuildingData = GameManager.building_catalog.get(ctx.building_id) as BuildingData
 	if b_data == null or b_data.minigame_scene_path == "":
 		return
-	var packed: PackedScene = load(b_data.minigame_scene_path)
+	var packed := load(b_data.minigame_scene_path) as PackedScene
 	if packed == null:
 		return
-	var inst := packed.instantiate()
+	var inst: Node = packed.instantiate()
 	_minigame_layer.add_child(inst)
 	if inst.has_method("start_with_context"):
-		inst.start_with_context(ctx)
+		inst.call("start_with_context", ctx)
 
 
-func _ensure_starter_spots_present() -> void:
+func _ensure_starter_spots_present(include_decor: bool = true) -> void:
 	var defaults: Array[Dictionary] = [
 		{"id": "producer_pier", "cell": Vector2i(3, 12)},
 		{"id": "shop_cat_meal", "cell": Vector2i(4, 4)},
 		{"id": "shop_grooming", "cell": Vector2i(8, 4)},
 		{"id": "shop_grilled_fish", "cell": Vector2i(4, 8)},
-		{"id": "decor_cat_tree", "cell": Vector2i(8, 8)},
 	]
+	if include_decor:
+		defaults.append({"id": "decor_cat_tree", "cell": Vector2i(8, 8)})
+
 	for item in defaults:
-		var bid: String = item["id"]
-		if _building_nodes.has(bid) and not _building_nodes[bid].is_empty():
+		var bid: String = str(item["id"])
+		if _building_nodes.has(bid) and not (_building_nodes[bid] as Array).is_empty():
 			continue
-		var cell: Vector2i = item["cell"]
-		var b_data: BuildingData = GameManager.building_catalog[bid]
-		if _can_place_building(b_data, cell):
+		var cell: Vector2i = item["cell"] as Vector2i
+		var b_data: BuildingData = GameManager.building_catalog[bid] as BuildingData
+		if b_data != null and _can_place_building(b_data, cell):
 			_place_building_internal(bid, cell, true, GameManager.get_shop_level(bid))
 
 
 func _place_building_internal(building_id: String, origin_cell: Vector2i, is_free_init: bool, b_level: int = 1) -> void:
-	var b_data: BuildingData = GameManager.building_catalog[building_id]
+	var b_data: BuildingData = GameManager.building_catalog[building_id] as BuildingData
 	var b_node: Node2D = BUILDING_SCRIPT.new()
 	b_node.setup(b_data, origin_cell, b_level)
 	_ysort_objects.add_child(b_node)
@@ -263,14 +717,14 @@ func _place_building_internal(building_id: String, origin_cell: Vector2i, is_fre
 		_occupied_cells[c] = b_node
 	if not _building_nodes.has(building_id):
 		_building_nodes[building_id] = []
-	_building_nodes[building_id].append(b_node)
+	(_building_nodes[building_id] as Array).append(b_node)
 	GameManager.register_building(building_id, origin_cell, b_level)
 	if not is_free_init:
 		b_node.play_tap_bounce()
 
 
 func _can_place_building(b_data: BuildingData, origin_cell: Vector2i) -> bool:
-	var cells := _get_footprint_cells(origin_cell, b_data.footprint)
+	var cells: Array[Vector2i] = _get_footprint_cells(origin_cell, b_data.footprint)
 	for c in cells:
 		if not _ground.is_inside_map(c):
 			return false
@@ -292,7 +746,7 @@ func _get_footprint_cells(origin: Vector2i, size: Vector2i) -> Array[Vector2i]:
 func _spawn_cat_agent(species: SpeciesData) -> void:
 	if _road_list.is_empty():
 		return
-	var cat := ANIMAL_SCENE.instantiate()
+	var cat: Node2D = ANIMAL_SCENE.instantiate() as Node2D
 	var start_cell: Vector2i = _road_list[randi() % _road_list.size()]
 	cat.setup(species, _astar, _road_list, start_cell)
 	_ysort_objects.add_child(cat)

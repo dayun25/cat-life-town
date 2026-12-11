@@ -13,6 +13,8 @@ var fever_timers: Dictionary = {} # building_id -> remaining seconds
 
 var _passive_accum: float = 0.0
 const PASSIVE_TICK_SEC: float = 5.0
+const OFFLINE_MAX_SEC: int = 8 * 3600
+const OFFLINE_EFFICIENCY: float = 0.60
 
 
 func _ready() -> void:
@@ -87,15 +89,62 @@ func show_toast(message: String) -> void:
 	toast_requested.emit(message)
 
 
+func move_building(building_id: String, old_cell: Vector2i, new_cell: Vector2i) -> bool:
+	for entry in placed_buildings:
+		var bid: String = str(entry.get("building_id", ""))
+		var cell: Vector2i = entry.get("cell", Vector2i.ZERO) as Vector2i
+		if bid == building_id and cell == old_cell:
+			entry["cell"] = new_cell
+			return true
+	return false
+
+
+func remove_building(building_id: String, origin_cell: Vector2i) -> bool:
+	for i in range(placed_buildings.size()):
+		var entry: Dictionary = placed_buildings[i]
+		var bid: String = str(entry.get("building_id", ""))
+		var cell: Vector2i = entry.get("cell", Vector2i.ZERO) as Vector2i
+		if bid == building_id and cell == origin_cell:
+			placed_buildings.remove_at(i)
+			return true
+	return false
+
+
+func calculate_offline_earnings(elapsed_sec: int) -> Dictionary:
+	var clamped_sec: int = clampi(elapsed_sec, 0, OFFLINE_MAX_SEC)
+	var total_coins: float = 0.0
+	var total_fish: float = 0.0
+	for entry in placed_buildings:
+		var bid: String = str(entry.get("building_id", ""))
+		if not building_catalog.has(bid):
+			continue
+		var data: BuildingData = building_catalog[bid] as BuildingData
+		if data == null:
+			continue
+		var staff_mult: float = ResidentManager.get_shop_talent_multiplier(bid)
+		total_coins += (data.coins_per_minute / 60.0) * float(clamped_sec) * staff_mult * OFFLINE_EFFICIENCY
+		total_fish += (data.fish_per_minute / 60.0) * float(clamped_sec) * staff_mult * OFFLINE_EFFICIENCY
+	return {
+		"coins": int(round(total_coins)),
+		"fish": int(round(total_fish)),
+		"capped_sec": clamped_sec,
+		"was_capped": elapsed_sec > OFFLINE_MAX_SEC,
+	}
+
+
 func _apply_passive_income() -> void:
 	var total_coins: float = 0.0
 	var total_fish: float = 0.0
 	for entry in placed_buildings:
-		var bid: String = entry["building_id"]
+		var bid: String = str(entry.get("building_id", ""))
 		if not building_catalog.has(bid):
 			continue
-		var data: BuildingData = building_catalog[bid]
-		var mult: float = 2.0 if fever_timers.has(bid) else 1.0
+		var data: BuildingData = building_catalog[bid] as BuildingData
+		if data == null:
+			continue
+		var fever_mult: float = 2.0 if fever_timers.has(bid) else 1.0
+		var staff_mult: float = ResidentManager.get_shop_talent_multiplier(bid)
+		var mult: float = fever_mult * staff_mult
 		total_coins += (data.coins_per_minute / 60.0) * PASSIVE_TICK_SEC * mult
 		total_fish += (data.fish_per_minute / 60.0) * PASSIVE_TICK_SEC * mult
 	if total_coins >= 1.0:

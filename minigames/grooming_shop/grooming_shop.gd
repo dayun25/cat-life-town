@@ -31,8 +31,12 @@ func _ready() -> void:
 func start_with_context(ctx: MiniGameContext) -> void:
 	_context = ctx
 	_finished_rescue = false
-	var stray_id := ResidentManager.pick_next_stray_species_id()
-	_stray_species = ResidentManager.species_catalog.get(stray_id)
+	var stray_id: String = ""
+	if ctx != null and ctx.target_species_id != "" and ResidentManager.species_catalog.has(ctx.target_species_id):
+		stray_id = ctx.target_species_id
+	else:
+		stray_id = ResidentManager.pick_next_stray_species_id()
+	_stray_species = ResidentManager.species_catalog.get(stray_id) as SpeciesData
 	_stage.setup_stray(_stray_species)
 
 	_step_row.visible = true
