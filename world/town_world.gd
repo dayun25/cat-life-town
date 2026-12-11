@@ -1,6 +1,6 @@
 extends Node2D
 
-## 2.5D 猫咪生活小镇主场景（等距建造、Y-Sort 建筑、AStarGrid2D 小猫逛街、流浪猫救助、图鉴派驻、编辑建筑与离线收益）
+## 2.5D 猫咪生活小镇主场景（等距建造、Y-Sort 建筑、AStarGrid2D 小猫逛街、流浪猫救助、图鉴派驻、编辑建筑、离线收益与动物扩展包）
 
 const BUILDING_SCRIPT := preload("res://world/town_building.gd")
 const PROP_SCRIPT := preload("res://world/town_prop.gd")
@@ -39,6 +39,15 @@ var _building_nodes: Dictionary = {} # building_id -> Array[Node2D]
 var _pending_build_id: String = ""
 var _toast_timer: float = 0.0
 
+# 扩展包（东侧断桥 / 汪汪公园区）状态
+var _bridge_hud_btn: Button
+var _pack_build_buttons: Dictionary = {} # building_id -> Button
+var _broken_bridge_prop: Node2D
+var _bridge_landmark: Node2D
+var _bridge_sprite: Sprite2D
+var _bridge_badge: Label
+var _bridge_popup: PanelContainer
+
 # 街角脏流浪猫刷新状态
 var _stray_cats: Array[Node2D] = []
 var _active_rescue_stray: Node2D = null
@@ -61,7 +70,7 @@ func _ready() -> void:
 	_overlay_layer.layer = 8
 	add_child(_overlay_layer)
 
-	# 稍微增加底部栏高度，给「猫咪图鉴」「编辑建筑」「取消建造」留足触控空间
+	# 稍微增加底部栏高度，给「猫咪图鉴」「编辑建筑」「修断桥」「取消」留足触控空间
 	_bottom_bar.offset_top = -284.0
 
 	_setup_astar()
@@ -72,9 +81,13 @@ func _ready() -> void:
 	# 聚焦到小镇中央
 	_camera.position = IsoGrid.grid_to_world(Vector2i(6, 6))
 
-	# 优先读取本地存档，否则初始化完整开场小镇（3家核心店 + 钓鱼码头 + 猫爬架）
+	# 优先读取本地存档，并在还原前先同步已解锁的扩展包目录（确保跨区动物与建筑正常恢复）
 	var loaded: Dictionary = SaveManager.load_game()
 	var prev_saved_unix: int = int(loaded.get("last_saved_unix", 0))
+	if loaded.has("unlocked_districts"):
+		var raw_districts: Variant = loaded.get("unlocked_districts", [])
+		if typeof(raw_districts) == TYPE_ARRAY:
+			PackLoader.sync_unlocked_districts(raw_districts as Array)
 	var raw_buildings_var: Variant = loaded.get("buildings", [])
 	var raw_buildings: Array = raw_buildings_var as Array if typeof(raw_buildings_var) == TYPE_ARRAY else []
 
@@ -92,14 +105,17 @@ func _ready() -> void:
 		_ensure_starter_spots_present(false)
 		_check_and_show_offline_earnings(prev_saved_unix)
 		SaveManager.save_game()
-		GameManager.show_toast("欢迎回到猫咪生活小镇！3 家店铺与码头已就位，直接点击开玩~")
+		GameManager.show_toast("欢迎回到猫咪生活小镇！店铺与码头已就位，直接点击开玩~")
 	else:
 		_ensure_starter_spots_present(true)
 		SaveManager.save_game()
-		GameManager.show_toast("欢迎来到猫咪生活小镇！直接点击 3 家店铺或钓鱼码头开玩~")
+		GameManager.show_toast("欢迎来到猫咪生活小镇！直接点击店铺或钓鱼码头开玩~")
 
-	# 生成常驻小猫与小镇街景装饰（喷泉/断桥/小树/路灯/长椅）
+	# 生成小镇街景装饰、东侧断桥地标与常驻动物（含跨区串门好友）
+	PackLoader.sync_unlocked_packs()
 	_spawn_ambient_props()
+	_setup_bridge_landmark()
+	_refresh_pack_hud_controls()
 	for species in ResidentManager.residents:
 		_spawn_cat_agent(species)
 
@@ -157,10 +173,10 @@ func _spawn_ambient_props() -> void:
 	fountain.setup("prop_fish_fountain", IsoGrid.grid_to_world(Vector2i(6, 6)), 0.36, 22.0, 44.0, true)
 	_ysort_objects.add_child(fountain)
 
-	# 2. 东侧断桥预告（未来狗狗公园区入口）
-	var bridge: Node2D = PROP_SCRIPT.new()
-	bridge.setup("prop_broken_bridge", IsoGrid.grid_to_world(Vector2i(_ground.MAP_SIZE, 6)) + Vector2(12, 8), 0.44, 24.0, 40.0, false)
-	_ysort_objects.add_child(bridge)
+	# 2. 东侧断桥预告（解锁汪汪公园区后自动切换为已修复木桥）
+	_broken_bridge_prop = PROP_SCRIPT.new()
+	_broken_bridge_prop.setup("prop_broken_bridge", IsoGrid.grid_to_world(Vector2i(_ground.MAP_SIZE, 6)) + Vector2(12, 8), 0.44, 24.0, 40.0, false)
+	_ysort_objects.add_child(_broken_bridge_prop)
 
 	# 3. 周边草坪绘本小树与花丛（放在外圈避免占用中心可建造空地）
 	var tree_cells: Array[Vector2i] = [
@@ -208,16 +224,16 @@ func _setup_hud_buttons() -> void:
 		)
 		_build_grid.add_child(btn)
 
-	# 底部功能行：猫咪图鉴 / 编辑建筑 / 取消建造
+	# 底部功能行：猫咪图鉴 / 编辑建筑 / 修断桥(狗狗区) / 取消
 	var action_row := HBoxContainer.new()
 	action_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	action_row.add_theme_constant_override("separation", 12)
+	action_row.add_theme_constant_override("separation", 10)
 	_build_vbox.add_child(action_row)
 
 	var roster_btn := Button.new()
 	roster_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	roster_btn.custom_minimum_size = Vector2(0, 64)
-	roster_btn.add_theme_font_size_override("font_size", 23)
+	roster_btn.add_theme_font_size_override("font_size", 21)
 	roster_btn.text = "猫咪图鉴"
 	roster_btn.pressed.connect(_on_roster_button_pressed)
 	action_row.add_child(roster_btn)
@@ -225,16 +241,24 @@ func _setup_hud_buttons() -> void:
 	_edit_toggle_btn = Button.new()
 	_edit_toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_edit_toggle_btn.custom_minimum_size = Vector2(0, 64)
-	_edit_toggle_btn.add_theme_font_size_override("font_size", 23)
+	_edit_toggle_btn.add_theme_font_size_override("font_size", 21)
 	_edit_toggle_btn.text = "编辑建筑"
 	_edit_toggle_btn.pressed.connect(_on_edit_toggle_pressed)
 	action_row.add_child(_edit_toggle_btn)
 
+	_bridge_hud_btn = Button.new()
+	_bridge_hud_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bridge_hud_btn.custom_minimum_size = Vector2(0, 64)
+	_bridge_hud_btn.add_theme_font_size_override("font_size", 20)
+	_bridge_hud_btn.text = "修断桥(狗区)"
+	_bridge_hud_btn.pressed.connect(_on_bridge_hud_btn_pressed)
+	action_row.add_child(_bridge_hud_btn)
+
 	var cancel_btn := Button.new()
 	cancel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cancel_btn.custom_minimum_size = Vector2(0, 64)
-	cancel_btn.add_theme_font_size_override("font_size", 23)
-	cancel_btn.text = "取消建造"
+	cancel_btn.add_theme_font_size_override("font_size", 21)
+	cancel_btn.text = "取消"
 	cancel_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("ui_click")
 		_cancel_build_mode()
@@ -333,6 +357,7 @@ func _connect_signals() -> void:
 	GameManager.shop_level_changed.connect(_on_shop_level_changed)
 	MiniGameBridge.minigame_requested.connect(_on_minigame_requested)
 	MiniGameBridge.minigame_completed.connect(_on_minigame_completed)
+	PackLoader.pack_unlocked.connect(_on_pack_unlocked)
 
 
 func _on_roster_button_pressed() -> void:
@@ -489,6 +514,8 @@ func _try_commit_building_move(new_origin: Vector2i) -> void:
 func _on_world_tapped(world_pos: Vector2) -> void:
 	if _overlay_layer != null and _overlay_layer.get_child_count() > 0:
 		return
+	if _bridge_popup != null and _bridge_popup.visible:
+		return
 
 	var cell: Vector2i = IsoGrid.world_to_grid(world_pos)
 	if _pending_build_id != "":
@@ -532,6 +559,11 @@ func _on_world_tapped(world_pos: Vector2) -> void:
 		if b_node != null:
 			b_node.play_tap_bounce()
 			_interact_with_building(b_node)
+		return
+
+	# 检查是否点中东侧断桥区域（通往汪汪公园区扩展包入口）
+	if cell.x >= 13 and cell.y >= 5 and cell.y <= 7:
+		_on_east_bridge_tapped()
 
 
 func _find_stray_at(world_pos: Vector2) -> Node2D:
@@ -776,7 +808,7 @@ func _cancel_build_mode() -> void:
 
 
 func _refresh_resource_hud(coins: int, fish: int, fame: int) -> void:
-	_resource_label.text = "小鱼干: %d   |   鲜鱼: %d\n繁荣度: %d   |   猫咪居民: %d" % [
+	_resource_label.text = "小鱼干: %d   |   鲜鱼: %d\n繁荣度: %d   |   动物居民: %d" % [
 		coins, fish, fame, ResidentManager.residents.size()
 	]
 
@@ -785,3 +817,191 @@ func _show_toast(message: String) -> void:
 	_toast_label.text = message
 	_toast_label.visible = true
 	_toast_timer = 3.2
+
+
+func _setup_bridge_landmark() -> void:
+	if _bridge_landmark != null:
+		_update_bridge_visual()
+		return
+	_bridge_landmark = Node2D.new()
+	_bridge_landmark.name = "EastBridgeLandmark"
+	_bridge_landmark.position = IsoGrid.grid_to_world(Vector2i(_ground.MAP_SIZE, 6)) + Vector2(12, 8)
+	_ysort_objects.add_child(_bridge_landmark)
+
+	_bridge_sprite = Sprite2D.new()
+	_bridge_sprite.position = Vector2(0.0, -34.0)
+	_bridge_sprite.scale = Vector2(0.66, 0.66)
+	_bridge_sprite.visible = false
+	_bridge_landmark.add_child(_bridge_sprite)
+
+	_bridge_badge = Label.new()
+	_bridge_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bridge_badge.position = Vector2(-140.0, -155.0)
+	_bridge_badge.custom_minimum_size = Vector2(280.0, 52.0)
+	_bridge_badge.add_theme_color_override("font_color", Color("#4A3525"))
+	_bridge_badge.add_theme_color_override("font_outline_color", Color("#FFF8EC"))
+	_bridge_badge.add_theme_constant_override("outline_size", 5)
+	_bridge_badge.add_theme_font_size_override("font_size", 18)
+	_bridge_landmark.add_child(_bridge_badge)
+
+	_update_bridge_visual()
+
+
+func _update_bridge_visual() -> void:
+	if _bridge_badge == null or _bridge_sprite == null:
+		return
+	var unlocked: bool = PackLoader.is_district_unlocked("dog_park")
+	if _broken_bridge_prop != null and is_instance_valid(_broken_bridge_prop):
+		_broken_bridge_prop.visible = not unlocked
+	if unlocked:
+		var bridge_tex := PackLoader.get_texture("prop_repaired_bridge")
+		if bridge_tex == null and ResourceLoader.exists("res://packs/pack_dogs/assets/prop_repaired_bridge.png"):
+			bridge_tex = load("res://packs/pack_dogs/assets/prop_repaired_bridge.png") as Texture2D
+		if bridge_tex != null:
+			_bridge_sprite.texture = bridge_tex
+			_bridge_sprite.visible = true
+		_bridge_badge.text = "通往汪汪公园区 ✓"
+		_bridge_badge.add_theme_color_override("font_color", Color("#2D6B45"))
+	else:
+		_bridge_sprite.visible = false
+		var cost: int = PackLoader.get_district_unlock_cost("dog_park")
+		_bridge_badge.text = "东侧断桥 (点此修桥)\n解锁汪汪公园区 · %d 小鱼干" % cost
+		_bridge_badge.add_theme_color_override("font_color", Color("#8C4A27"))
+
+
+func _refresh_pack_hud_controls() -> void:
+	var dog_unlocked: bool = PackLoader.is_district_unlocked("dog_park")
+	if _bridge_hud_btn != null:
+		_bridge_hud_btn.text = "汪汪区 ✓" if dog_unlocked else "修断桥(狗区)"
+
+	# 动态注入已解锁扩展包的建筑按钮到竖屏 2 列建造网格（零硬编码）
+	var added_any := false
+	for b_data in PackLoader.get_unlocked_pack_buildings():
+		if _pack_build_buttons.has(b_data.building_id):
+			continue
+		var bid: String = b_data.building_id
+		var btn := Button.new()
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(0, 74)
+		btn.add_theme_font_size_override("font_size", 22)
+		btn.text = "建 %s (%d)" % [b_data.display_name, b_data.build_cost]
+		btn.pressed.connect(func() -> void:
+			AudioManager.play_sfx("ui_click")
+			_exit_edit_mode(false)
+			_pending_build_id = bid
+			GameManager.show_toast("点击草地空位放置「%s」" % b_data.display_name)
+		)
+		_build_grid.add_child(btn)
+		_pack_build_buttons[bid] = btn
+		added_any = true
+
+	if added_any:
+		_bottom_bar.offset_top = -368.0
+		if _edit_action_bar != null:
+			_edit_action_bar.offset_top = -502.0
+			_edit_action_bar.offset_bottom = -382.0
+
+
+func _on_bridge_hud_btn_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
+	_cancel_build_mode()
+	_exit_edit_mode(false)
+	var bridge_world: Vector2 = IsoGrid.grid_to_world(Vector2i(_ground.MAP_SIZE - 1, 6))
+	var tw := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_camera, "position", bridge_world, 0.35)
+	_on_east_bridge_tapped()
+
+
+func _on_east_bridge_tapped() -> void:
+	if PackLoader.is_district_unlocked("dog_park"):
+		GameManager.show_toast("东侧木桥已修通！柯基和柴犬正顺着桥来猫猫主街串门啦~")
+		return
+	_open_bridge_repair_popup()
+
+
+func _open_bridge_repair_popup() -> void:
+	if _bridge_popup != null:
+		_bridge_popup.visible = true
+		return
+	var cost: int = PackLoader.get_district_unlock_cost("dog_park")
+	_bridge_popup = PanelContainer.new()
+	_bridge_popup.name = "BridgeRepairPopup"
+	_bridge_popup.anchors_preset = Control.PRESET_CENTER
+	_bridge_popup.anchor_left = 0.5
+	_bridge_popup.anchor_top = 0.5
+	_bridge_popup.anchor_right = 0.5
+	_bridge_popup.anchor_bottom = 0.5
+	_bridge_popup.offset_left = -430.0
+	_bridge_popup.offset_top = -220.0
+	_bridge_popup.offset_right = 430.0
+	_bridge_popup.offset_bottom = 220.0
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 28)
+	margin.add_theme_constant_override("margin_right", 28)
+	margin.add_theme_constant_override("margin_top", 24)
+	margin.add_theme_constant_override("margin_bottom", 24)
+	_bridge_popup.add_child(margin)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 18)
+	margin.add_child(vbox)
+
+	var title := Label.new()
+	title.text = "修复东侧断桥 · 开通汪汪公园区"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 28)
+	vbox.add_child(title)
+
+	var desc := Label.new()
+	desc.text = "花费 %d 小鱼干修好东侧木桥：\n• 解锁【汪汪公园区】扩展包与大骨头烧烤摊\n• 迎接第一位跨区好友「柯基」来猫猫主街串门！" % cost
+	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.add_theme_font_size_override("font_size", 22)
+	vbox.add_child(desc)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 18)
+	vbox.add_child(btn_row)
+
+	var confirm_btn := Button.new()
+	confirm_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	confirm_btn.custom_minimum_size = Vector2(0, 74)
+	confirm_btn.add_theme_font_size_override("font_size", 23)
+	confirm_btn.text = "确认修桥 (%d 小鱼干)" % cost
+	confirm_btn.pressed.connect(_on_confirm_repair_bridge)
+	btn_row.add_child(confirm_btn)
+
+	var close_btn := Button.new()
+	close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	close_btn.custom_minimum_size = Vector2(0, 74)
+	close_btn.add_theme_font_size_override("font_size", 23)
+	close_btn.text = "稍后再说"
+	close_btn.pressed.connect(func() -> void:
+		AudioManager.play_sfx("ui_click")
+		if _bridge_popup != null:
+			_bridge_popup.visible = false
+	)
+	btn_row.add_child(close_btn)
+
+	_hud.add_child(_bridge_popup)
+
+
+func _on_confirm_repair_bridge() -> void:
+	if _bridge_popup != null:
+		_bridge_popup.visible = false
+	if PackLoader.unlock_dog_park():
+		AudioManager.play_sfx("stage_sparkle", -1.0, 0.03)
+		AudioManager.play_sfx("build_place", -1.5, 0.04)
+		GameManager.show_toast("东侧断桥修好啦！「柯基」摇着尾巴来串门，底部已解锁「汪汪大骨头烧烤摊」！")
+	else:
+		AudioManager.play_sfx("cat_grumpy", -3.0, 0.05)
+		var cost: int = PackLoader.get_district_unlock_cost("dog_park")
+		GameManager.show_toast("小鱼干不足（需要 %d 小鱼干）！先进猫咪店铺玩一局赚一点吧~" % cost)
+
+
+func _on_pack_unlocked(_pack_id: String) -> void:
+	_update_bridge_visual()
+	_refresh_pack_hud_controls()
+	_refresh_resource_hud(EconomyManager.coins, EconomyManager.fish, EconomyManager.fame)

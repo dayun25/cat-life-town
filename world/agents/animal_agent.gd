@@ -1,7 +1,7 @@
 extends Node2D
 
-## 通用 2.5D 动物逛街 Agent（优先加载正式绘本贴图 + Q 弹补间形变，缺省回退几何绘制）
-## 按 res://assets/textures/species/<species_id>.png 存放贴图即可自动启用。
+## 通用 2.5D 动物逛街 Agent（优先加载正式绘本贴图或扩展包贴图 + Q 弹补间形变，缺省回退几何绘制）
+## 按 res://assets/textures/species/<species_id>.png 或 PackLoader 注册路径自动启用。
 
 const TEXTURE_DIR := "res://assets/textures/species/"
 
@@ -24,6 +24,7 @@ var _has_texture: bool = false
 var _bubble: Label
 var _bubble_timer: float = 0.0
 const CHAT_LINES: Array[String] = ["喵呜~", "想吃三文鱼!", "呼噜噜", "今天好暖和", "哪里有猫薄荷?", "鱼干好香~"]
+const DOG_CHAT_LINES: Array[String] = ["汪呜~ 小鱼干也好香!", "摇尾巴~", "大骨头烤好了吗!"]
 
 
 func setup(s_data: SpeciesData, grid_astar: AStarGrid2D, road_list: Array[Vector2i], start_cell: Vector2i) -> void:
@@ -39,14 +40,24 @@ func setup(s_data: SpeciesData, grid_astar: AStarGrid2D, road_list: Array[Vector
 	queue_redraw()
 
 
+func _resolve_species_texture() -> Texture2D:
+	if species == null:
+		return null
+	var core_path := "%s%s.png" % [TEXTURE_DIR, species.species_id]
+	if ResourceLoader.exists(core_path):
+		return load(core_path) as Texture2D
+	var pack_tex := PackLoader.get_texture(species.species_id)
+	if pack_tex != null:
+		return pack_tex
+	var fallback_path := "res://packs/pack_dogs/assets/%s.png" % species.species_id
+	if ResourceLoader.exists(fallback_path):
+		return load(fallback_path) as Texture2D
+	return null
+
+
 func _setup_sprite() -> void:
 	_has_texture = false
-	if species == null:
-		return
-	var tex_path := "%s%s.png" % [TEXTURE_DIR, species.species_id]
-	if not ResourceLoader.exists(tex_path):
-		return
-	var tex := load(tex_path) as Texture2D
+	var tex := _resolve_species_texture()
 	if tex == null:
 		return
 
@@ -61,9 +72,10 @@ func _setup_sprite() -> void:
 
 	_sprite.texture = tex
 	var tex_size := tex.get_size()
-	# 256x256 四足贴图底部留白 12px，将四爪底边中心对齐到脚底锚点 (0, 0)
-	_sprite.offset = Vector2(-tex_size.x * 0.5, -(tex_size.y - 12.0))
-	_sprite.scale = Vector2(0.32, 0.32)
+	var target_h := 82.0
+	var s := target_h / maxf(1.0, tex_size.y)
+	_sprite.offset = Vector2(-tex_size.x * 0.5, -(tex_size.y - tex_size.y * 0.045))
+	_sprite.scale = Vector2(s, s)
 	_has_texture = true
 
 
@@ -72,8 +84,8 @@ func _create_bubble() -> void:
 		return
 	_bubble = Label.new()
 	_bubble.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_bubble.position = Vector2(-65, -86 if _has_texture else -82)
-	_bubble.custom_minimum_size = Vector2(130, 22)
+	_bubble.position = Vector2(-75, -88 if _has_texture else -82)
+	_bubble.custom_minimum_size = Vector2(150, 22)
 	_bubble.visible = false
 	_bubble.add_theme_color_override("font_color", Color("#4A3525"))
 	_bubble.add_theme_color_override("font_outline_color", Color("#FFF8EC"))
@@ -141,7 +153,14 @@ func _pick_next_destination() -> void:
 func _show_random_chat() -> void:
 	if _bubble == null:
 		return
-	_bubble.text = CHAT_LINES[randi() % CHAT_LINES.size()]
+	var pool: Array[String] = CHAT_LINES
+	if species != null:
+		var pack_lines := PackLoader.get_chat_lines(species.animal_group)
+		if not pack_lines.is_empty():
+			pool = pack_lines
+		elif species.animal_group == "dog":
+			pool = DOG_CHAT_LINES
+	_bubble.text = pool[randi() % pool.size()]
 	_bubble.visible = true
 	_bubble_timer = 2.2
 

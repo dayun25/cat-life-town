@@ -24,6 +24,7 @@ ResidentManager="*res://core/resident_manager.gd"
 GameManager="*res://core/game_manager.gd"
 SaveManager="*res://core/save_manager.gd"
 MiniGameBridge="*res://core/minigame_bridge.gd"
+PackLoader="*res://core/pack_loader.gd"
 
 [display]
 

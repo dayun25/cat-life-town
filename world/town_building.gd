@@ -1,7 +1,7 @@
 extends Node2D
 
-## 2.5D 等距建筑节点（支持正式手绘 PNG 贴图自动加载、自动 Y-Sort、点击缩放反馈与热潮标记）
-## 按 res://assets/textures/buildings/<building_id>.png 命名存放贴图，同名覆盖即可升级画师精绘。
+## 2.5D 等距建筑节点（支持正式手绘 PNG 与扩展包贴图自动加载、自动 Y-Sort、点击缩放反馈与热潮标记）
+## 按 res://assets/textures/buildings/<building_id>.png 或 PackLoader 注册路径自动启用。
 
 signal clicked(building_node: Node2D)
 
@@ -12,6 +12,7 @@ const SPRITE_TUNING: Dictionary = {
 	"shop_cat_meal": {"scale": 0.59, "offset_y": 8.0, "label_y": -250.0},
 	"shop_grooming": {"scale": 0.59, "offset_y": 8.0, "label_y": -248.0},
 	"shop_grilled_fish": {"scale": 0.60, "offset_y": 6.0, "label_y": -255.0},
+	"shop_dog_bbq": {"scale": 0.58, "offset_y": 8.0, "label_y": -248.0},
 	"producer_pier": {"scale": 0.62, "offset_y": 14.0, "label_y": -210.0},
 	"decor_cat_tree": {"scale": 0.42, "offset_y": 4.0, "label_y": -180.0},
 }
@@ -40,14 +41,24 @@ func setup(b_data: BuildingData, origin_cell: Vector2i, b_level: int = 1) -> voi
 	queue_redraw()
 
 
+func _resolve_building_texture() -> Texture2D:
+	if data == null:
+		return null
+	var core_path := "%s%s.png" % [TEXTURE_DIR, data.building_id]
+	if ResourceLoader.exists(core_path):
+		return load(core_path) as Texture2D
+	var pack_tex := PackLoader.get_texture(data.building_id)
+	if pack_tex != null:
+		return pack_tex
+	var fallback_path := "res://packs/pack_dogs/assets/%s.png" % data.building_id
+	if ResourceLoader.exists(fallback_path):
+		return load(fallback_path) as Texture2D
+	return null
+
+
 func _setup_sprite() -> void:
 	_has_texture = false
-	if data == null:
-		return
-	var tex_path := "%s%s.png" % [TEXTURE_DIR, data.building_id]
-	if not ResourceLoader.exists(tex_path):
-		return
-	var tex := load(tex_path) as Texture2D
+	var tex := _resolve_building_texture()
 	if tex == null:
 		return
 
@@ -60,12 +71,15 @@ func _setup_sprite() -> void:
 	_sprite.texture = tex
 	var tex_size := tex.get_size()
 	var tune: Dictionary = SPRITE_TUNING.get(data.building_id, {})
-	var default_scale := 0.58 if data.footprint.x >= 2 else 0.42
-	var s: float = float(tune.get("scale", default_scale))
+	var base_target_w := 300.0 if data.footprint.x >= 2 else 215.0
+	var s: float = float(tune.get("scale", base_target_w / maxf(1.0, tex_size.x)))
+	# 若外部扩展包贴图不是 512px（如 256px），自动按 512 基准归一化缩放
+	if tex_size.x > 0.0 and absf(tex_size.x - 512.0) > 16.0:
+		s = (512.0 * s) / tex_size.x
 	var off_y: float = float(tune.get("offset_y", 6.0))
 
-	# 预处理图底部留白 16px，将贴图底边中心对齐到菱形最前顶点 (0, IsoGrid.HALF_H)
-	_sprite.offset = Vector2(-tex_size.x * 0.5, -(tex_size.y - 16.0))
+	var bottom_pad := tex_size.y * (16.0 / 512.0)
+	_sprite.offset = Vector2(-tex_size.x * 0.5, -(tex_size.y - bottom_pad))
 	_sprite.position = Vector2(0.0, IsoGrid.HALF_H + off_y)
 	_sprite.scale = Vector2(s, s)
 	_has_texture = true
@@ -109,13 +123,13 @@ func _build_labels() -> void:
 	if _label == null:
 		_label = Label.new()
 		_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_label.custom_minimum_size = Vector2(190, 28)
+		_label.custom_minimum_size = Vector2(210, 28)
 		_label.add_theme_color_override("font_color", Color("#4A3525"))
 		_label.add_theme_color_override("font_outline_color", Color("#FFF8EC"))
 		_label.add_theme_constant_override("outline_size", 5)
 		_label.add_theme_font_size_override("font_size", 18)
 		add_child(_label)
-	_label.position = Vector2(-95, label_y)
+	_label.position = Vector2(-105, label_y)
 	_label.text = "%s Lv.%d" % [data.display_name, level]
 
 	if _badge == null:
