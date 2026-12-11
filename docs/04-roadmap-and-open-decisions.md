@@ -1,13 +1,20 @@
 # 04 · 开发路线图、当前进度与下一阶段 4 条推进路线
 
-## 0. 当前项目进度快照（MVP 4 路线 + 经营系统 v2.1 阶段一已全部落地并合入 main ✅）
+## 0. 当前项目进度快照（MVP 4 路线 + 经营系统 v2.1 / v2.2 / v2.3 全三期已全部落地并合入 main ✅）
 
-截至目前，Godot 4.8 工程已跑通全量导入、跨模块 **52 项集成验收断言**（52/52 通过）与全场景启动校验（0 脚本/解析报错）：
-- [x] **经营系统 v2.1（阶段一 · 经营大升级，详见 [07-management-system-v2-spec.md](07-management-system-v2-spec.md)）**：
+截至目前，Godot 4.8 工程已跑通全量导入、**13 个 Autoload**、**6 家独立竖屏小游戏场景**与全量跨模块集成验收测试（v2.1 52/52 + v2.2 21/21 + v2.3 48/48 全部通过，0 脚本/解析报错）：
+- [x] **经营系统 v2.1（第一期 · 经营骨架）**：
   - **多线原料供应链与仓库**（`core/inventory_manager.gd`、`ui/warehouse_panel.gd`）：8 种核心食材统一入库（上限 60，`fish_common` 与 `EconomyManager.fish` 双向同步），新增 2 座暖绘本风 2.5D 上游产区（`producer_garden` 暖阳小菜园、`producer_supply_dock` 海港补给站），支持手动采收（15s 冷却）与柔性缺货机制（库存为 0 降效至 35% + 建筑头顶缺料提示，永不卡死）；
-  - **建筑详情面板与商圈邻接加成**（`core/synergy_manager.gd`、`ui/building_inspector_popup.gd`）：点击建筑弹出暖绘本详情弹窗（收益倍率拆解、一键原地升级、直达员工派驻、进店营业/手动采收），落地 5 套 3 格内商圈组合加成（鲜味直达/田园现采/人气商圈/治愈转角/夜市烧烤一条街），建造与移动建筑时实时预览触发组合；
+  - **建筑详情面板与商圈邻接加成**（`core/synergy_manager.gd`、`ui/building_inspector_popup.gd`）：点击建筑弹出暖绘本详情弹窗（收益倍率拆解、一键原地升级、直达员工派驻、菜谱研发、进店营业/手动采收），落地 5 套 3 格内商圈组合加成，建造与移动建筑时实时预览触发组合；
   - **昼夜四时段、天气系统与每日经营日报**（`core/time_weather_manager.gd`、`world/atmosphere_overlay.gd`、`ui/time_weather_badge.gd`、`ui/daily_ledger_panel.gd`）：6 分钟一昼夜（清晨/午后/傍晚/夜市）+ 3 种天气（晴朗/绵绵细雨/樱花微风），世界调色/路灯暖光/雨丝花瓣氛围与差异化收益/雨天流浪猫刷新 ×2 联动，跨日自动弹出每日经营日报；
-  - **镇长成长等级、主线里程碑与每日委托板**（`core/quest_manager.gd`、`ui/goal_tracker_strip.gd`、`ui/quest_board_panel.gd`）：Lv.1–Lv.10 镇长头衔、10 步主线里程碑、每日 3 单委托 + 全勤大宝箱，与 `SaveManager` v2 存档完整兼容。
+  - **镇长成长等级、主线里程碑与每日委托板**（`core/quest_manager.gd`、`ui/goal_tracker_strip.gd`、`ui/quest_board_panel.gd`）：Lv.1–Lv.10 镇长头衔、10 步主线里程碑、每日 3 单委托 + 全勤大宝箱。
+- [x] **经营系统 v2.2（第二期 · 养崽感与店铺纵深）**：
+  - **动物个体化养成与猫窝民宅**（`data/scripts/resident_instance.gd`、`core/resident_manager.gd`、`ui/resident_roster_panel.gd`）：每只动物拥有独立昵称（支持改名）、Lv.1–10 经验成长、5 种性格特质、打工体力消耗与一键换班休息、鲜鱼投喂养成，以及新增暖绘本风 2.5D「猫窝民宅」（`housing_cat_house`，+4 居民床位与回体翻倍）；
+  - **菜谱研发树与门店口碑星级**（`data/recipe_catalog.gd`、`core/recipe_manager.gd`、`ui/recipe_book_panel.gd`）：4 家主力店共 17 道递进菜谱研发、今日主打（+10%）与 1★–5★ 门店口碑成长，并已直连建筑详情弹窗与离线/挂机收益。
+- [x] **经营系统 v2.3（第三期 · 宏观扩张与多动物大世界）**：
+  - **阶梯扩城与二期新店**（`world/iso_ground.gd`、`world/town_camera.gd`、`ui/town_expand_popup.gd`）：支持 14×14 → 16×16 → 18×18 阶梯扩建土地（保留河道钓鱼码头与跨河石桥，扩展河岸南侧与东侧街区），新增 2 座暖绘本风 2.5D 二期店铺「踩奶按摩馆」（全城小猫回体 +50%）与「猫薄荷咖啡馆」（消耗新鲜猫薄荷高客单价营业）；
+  - **第二个独立动物扩展包《卡皮巴拉温泉街》**（`packs/pack_capybara/`、`core/pack_loader.gd`）：零耦合新增柚子水豚、温泉水豚与暖汤柚子温泉屋（均配暖绘本风透明 PNG）以及竖屏 9:16「暖汤调温与头顶叠柚子」治愈小游戏；
+  - **限时节庆与 VIP 探店事件引擎**（`core/event_manager.gd`、`ui/event_banner.gd`、`world/vip_visitor_agent.gd`）：落地海滨鱼干节（全城店铺收益 ×2 + 顶部彩旗横幅）、VIP 稀客探店挑战（店门口金色光环评审，点击进店获胜赢 3 倍小鱼干 + 繁荣度 + 口碑）与雨天稀有流浪猫奇遇，全部状态纳入 `SaveManager` v2 持久化。
 - [x] **暖绘本风 UI 美术、多比例自适应与四周远景延展**（`ui/storybook_ui.gd`、`ui/safe_area_helper.gd`、`world/iso_ground.gd`）：手绘风全局主题与图标，支持 9:16 / 9:20 / 9:21 / 3:4 居中限宽与移动端安全区，柔和羽化外围草坪、东侧溪流、南侧运河对岸与树林远景。
 - [x] **竖屏 9:16 全量适配与移动端安全区**（`1080×1920`，`ui/safe_area_helper.gd`）：主城 HUD、镜头惯性阻尼/双指中点捏合缩放（`world/town_camera.gd`）与全部 5 家小游戏全面适配竖屏单手操作与刘海/挖孔屏安全区。
 - [x] **路线 1 · 首批暖绘本风美术与音频**：5 座 2.5D 建筑、6 只四足 Q 版猫咪、5 套街景装饰（鱼形喷泉/东侧断桥/绘本小树/复古路灯/木长椅纸箱）、店内木浴盆/樱花猫耳碗/核心食材与烤鱼图标、`AudioManager` + 14 核心短音效 + 长时长 CC0 温暖小镇 BGM。

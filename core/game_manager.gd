@@ -10,6 +10,7 @@ var building_catalog: Dictionary = {}
 var placed_buildings: Array[Dictionary] = []
 var shop_levels: Dictionary = {} # building_id -> level (1..4)
 var unlocked_districts: Array[String] = ["cat_main_street"]
+var map_size: int = 14 # 14 / 16 / 18 阶梯扩地尺寸
 var fever_timers: Dictionary = {} # building_id -> remaining seconds
 var building_shortages: Dictionary = {} # building_id -> shortage text (e.g. "缺肥美三文鱼!")
 var harvest_cooldowns: Dictionary = {} # building_id -> remaining cooldown seconds
@@ -51,7 +52,8 @@ func _process(delta: float) -> void:
 		if ResidentManager != null:
 			var rest_bonus: bool = _has_housing_or_rest_bonus()
 			var rest_mult: float = TimeWeatherManager.get_rest_efficiency_multiplier() if TimeWeatherManager != null else 1.0
-			ResidentManager.tick_stamina(PASSIVE_TICK_SEC * rest_mult, rest_bonus)
+			var massage_mult: float = _get_massage_rest_multiplier()
+			ResidentManager.tick_stamina(PASSIVE_TICK_SEC * rest_mult * massage_mult, rest_bonus)
 		_apply_passive_income()
 
 
@@ -256,9 +258,17 @@ func _has_housing_or_rest_bonus() -> bool:
 	return false
 
 
+func _get_massage_rest_multiplier() -> float:
+	for entry in placed_buildings:
+		if str(entry.get("building_id", "")) == "shop_massage":
+			return 1.5
+	return 1.0
+
+
 func _apply_passive_income() -> void:
 	var whole_total_coins: int = 0
 	var tick_min: float = PASSIVE_TICK_SEC / 60.0
+	var festival_mult: float = EventManager.get_festival_income_multiplier() if EventManager != null else 1.0
 	for entry in placed_buildings:
 		var bid: String = str(entry.get("building_id", ""))
 		if not building_catalog.has(bid):
@@ -275,7 +285,8 @@ func _apply_passive_income() -> void:
 		var time_weather_mult: float = TimeWeatherManager.get_income_multiplier(bid) if TimeWeatherManager != null else 1.0
 		var recipe_mult: float = RecipeManager.get_shop_recipe_multiplier(bid) if RecipeManager != null else 1.0
 		var lucky_mult: float = ResidentManager.roll_lucky_bonus_multiplier(bid) if ResidentManager != null else 1.0
-		var mult: float = fever_mult * staff_mult * synergy_mult * time_weather_mult * recipe_mult * lucky_mult
+		var shop_fest_mult: float = festival_mult if data.category == "shop" else 1.0
+		var mult: float = fever_mult * staff_mult * synergy_mult * time_weather_mult * recipe_mult * lucky_mult * shop_fest_mult
 		var added_fish: int = 0
 
 		# 1. 上游产区自动生产原料进入 InventoryManager（fish_common 自动同步 EconomyManager.fish）

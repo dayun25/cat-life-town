@@ -37,9 +37,11 @@ func save_game() -> bool:
 		"buildings": buildings_data,
 		"shop_levels": GameManager.shop_levels.duplicate(),
 		"unlocked_districts": GameManager.unlocked_districts.duplicate(),
+		"map_size": GameManager.map_size,
 		"time_weather": TimeWeatherManager.to_dict() if TimeWeatherManager != null else {},
 		"quests": QuestManager.to_dict() if QuestManager != null else {},
 		"recipes": RecipeManager.to_dict() if RecipeManager != null else {},
+		"events": EventManager.to_dict() if EventManager != null else {},
 		"last_saved_unix": int(Time.get_unix_time_from_system()),
 	}
 
@@ -98,6 +100,14 @@ func apply_loaded_data(data: Dictionary) -> bool:
 	for d in saved_districts:
 		GameManager.unlocked_districts.append(str(d))
 
+	var saved_map_size: int = int(data.get("map_size", 14))
+	if saved_map_size >= 18:
+		GameManager.map_size = 18
+	elif saved_map_size >= 16:
+		GameManager.map_size = 16
+	else:
+		GameManager.map_size = 14
+
 	if TimeWeatherManager != null:
 		var raw_tw: Variant = data.get("time_weather", {})
 		if typeof(raw_tw) == TYPE_DICTIONARY and not (raw_tw as Dictionary).is_empty():
@@ -107,6 +117,11 @@ func apply_loaded_data(data: Dictionary) -> bool:
 		var raw_recipes: Variant = data.get("recipes", {})
 		var r_dict: Dictionary = raw_recipes as Dictionary if typeof(raw_recipes) == TYPE_DICTIONARY else {}
 		RecipeManager.apply_dict(r_dict)
+
+	if EventManager != null:
+		var raw_events: Variant = data.get("events", {})
+		var e_dict: Dictionary = raw_events as Dictionary if typeof(raw_events) == TYPE_DICTIONARY else {}
+		EventManager.apply_dict(e_dict)
 
 	if QuestManager != null:
 		var raw_quests: Variant = data.get("quests", {})

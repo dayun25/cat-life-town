@@ -34,5 +34,11 @@ func finish_minigame(result: MiniGameResult) -> void:
 				GameManager.show_toast("救助成功！新居民「%s」入住猫咪小镇啦！" % new_cat.display_name)
 		if result.fever_duration_sec > 0.0:
 			GameManager.activate_fever(result.building_id, result.fever_duration_sec)
+		if EventManager != null:
+			var vip_res: Dictionary = EventManager.consume_vip_challenge_reward(result.building_id, result.stars, result.coins_earned)
+			if bool(vip_res.get("triggered", false)):
+				var vip_msg: String = str(vip_res.get("message", ""))
+				if not vip_msg.is_empty():
+					GameManager.show_toast(vip_msg)
 		SaveManager.save_game()
 	minigame_completed.emit(result)

@@ -16,6 +16,9 @@ const WAREHOUSE_SCRIPT := preload("res://ui/warehouse_panel.gd")
 const QUEST_BOARD_SCRIPT := preload("res://ui/quest_board_panel.gd")
 const LEDGER_PANEL_SCRIPT := preload("res://ui/daily_ledger_panel.gd")
 const RECIPE_BOOK_SCRIPT := preload("res://ui/recipe_book_panel.gd")
+const EVENT_BANNER_SCRIPT := preload("res://ui/event_banner.gd")
+const VIP_VISITOR_SCRIPT := preload("res://world/vip_visitor_agent.gd")
+const EXPAND_POPUP_SCRIPT := preload("res://ui/town_expand_popup.gd")
 
 const MAX_STRAY_CATS: int = 1
 const STRAY_INITIAL_DELAY: float = 25.0
@@ -44,6 +47,10 @@ var _atmosphere_overlay: Node
 var _status_strip: HBoxContainer
 var _time_weather_badge: Button
 var _goal_tracker_strip: PanelContainer
+var _event_banner: PanelContainer
+var _vip_visitor_agent: Node2D
+var _capybara_btn: Button
+var _expand_btn: Button
 var _coin_val_label: Label
 var _fish_val_label: Label
 var _fame_val_label: Label
@@ -106,10 +113,10 @@ func _ready() -> void:
 	_setup_edit_action_bar()
 	_connect_signals()
 
-	# 调整 Toast 位置避开顶部昼夜/目标状态条，并统一应用多比例自适应限宽 + 移动端安全区
-	_toast_label.offset_top = 168.0
-	_toast_label.offset_bottom = 228.0
-	var extra_top: Array[Control] = [_status_strip]
+	# 调整 Toast 位置避开顶部昼夜/目标状态条与活动横幅，并统一应用多比例自适应限宽 + 移动端安全区
+	_toast_label.offset_top = 226.0
+	_toast_label.offset_bottom = 286.0
+	var extra_top: Array[Control] = [_status_strip, _event_banner]
 	var extra_bottom: Array[Control] = [_build_drawer, _build_status_bar, _edit_action_bar]
 	SafeAreaHelper.apply_to_town_hud(_top_bar, _toast_label, _bottom_bar, extra_bottom, SafeAreaHelper.DEFAULT_HUD_MAX_W, extra_top)
 
@@ -128,6 +135,8 @@ func _ready() -> void:
 	var raw_buildings: Array = raw_buildings_var as Array if typeof(raw_buildings_var) == TYPE_ARRAY else []
 
 	if SaveManager.apply_loaded_data(loaded) and not raw_buildings.is_empty():
+		if GameManager.map_size > 14:
+			_apply_map_size_runtime(GameManager.map_size)
 		QuestManager.set_loading_state(true)
 		GameManager.placed_buildings.clear()
 		for b_entry_var in raw_buildings:
@@ -167,6 +176,7 @@ func _ready() -> void:
 	_atmosphere_overlay.call("setup", self, _hud)
 
 	_sync_all_shortage_badges()
+	_sync_vip_visitor_from_event_manager()
 	_refresh_resource_hud(EconomyManager.coins, EconomyManager.fish, EconomyManager.fame)
 
 
@@ -452,6 +462,20 @@ func _setup_status_strip() -> void:
 	_goal_tracker_strip.connect("open_board_requested", _on_open_quest_board)
 	_status_strip.add_child(_goal_tracker_strip)
 
+	_event_banner = EVENT_BANNER_SCRIPT.new() as PanelContainer
+	_event_banner.name = "EventBanner"
+	_event_banner.anchor_left = 0.0
+	_event_banner.anchor_right = 1.0
+	_event_banner.anchor_top = 0.0
+	_event_banner.anchor_bottom = 0.0
+	_event_banner.offset_left = 20.0
+	_event_banner.offset_right = -20.0
+	_event_banner.offset_top = 166.0
+	_event_banner.offset_bottom = 220.0
+	_event_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_event_banner.connect("vip_focus_requested", _on_vip_focus_requested)
+	_hud.add_child(_event_banner)
+
 
 func _setup_build_drawer() -> void:
 	_build_drawer = PanelContainer.new()
@@ -475,18 +499,35 @@ func _setup_build_drawer() -> void:
 	_build_drawer.add_child(vbox)
 
 	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
 	vbox.add_child(header)
 
 	var title := Label.new()
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.text = "建造新店铺与景观（左右滑动查看更多）"
+	title.text = "建造新店铺与景观"
 	title.add_theme_color_override("font_color", StorybookUI.COL_INK)
-	title.add_theme_font_size_override("font_size", 21)
+	title.add_theme_font_size_override("font_size", 20)
 	header.add_child(title)
 
+	_expand_btn = Button.new()
+	_expand_btn.custom_minimum_size = Vector2(124, 40)
+	_expand_btn.add_theme_font_size_override("font_size", 18)
+	_expand_btn.text = "扩建土地"
+	StorybookUI.style_cta_button(_expand_btn, "gold", 12)
+	_expand_btn.pressed.connect(_on_expand_town_pressed)
+	header.add_child(_expand_btn)
+
+	_capybara_btn = Button.new()
+	_capybara_btn.custom_minimum_size = Vector2(138, 40)
+	_capybara_btn.add_theme_font_size_override("font_size", 18)
+	_capybara_btn.text = "水豚温泉街"
+	StorybookUI.style_cta_button(_capybara_btn, "mint", 12)
+	_capybara_btn.pressed.connect(_on_capybara_pack_pressed)
+	header.add_child(_capybara_btn)
+
 	var close_btn := Button.new()
-	close_btn.custom_minimum_size = Vector2(78, 40)
-	close_btn.add_theme_font_size_override("font_size", 19)
+	close_btn.custom_minimum_size = Vector2(72, 40)
+	close_btn.add_theme_font_size_override("font_size", 18)
 	close_btn.text = "收起"
 	StorybookUI.style_cta_button(close_btn, "cream", 12)
 	close_btn.pressed.connect(func() -> void:
@@ -505,7 +546,7 @@ func _setup_build_drawer() -> void:
 	_build_cards_row.add_theme_constant_override("separation", 12)
 	scroll.add_child(_build_cards_row)
 
-	for bid in ["housing_cat_house", "producer_garden", "producer_supply_dock", "shop_cat_meal", "shop_grooming", "shop_grilled_fish", "decor_cat_tree"]:
+	for bid in ["housing_cat_house", "producer_garden", "producer_supply_dock", "shop_cat_meal", "shop_grooming", "shop_grilled_fish", "shop_massage", "shop_catnip_cafe", "decor_cat_tree"]:
 		var data: BuildingData = GameManager.building_catalog.get(bid) as BuildingData
 		if data != null:
 			_add_build_card(data, "res://assets/textures/buildings/%s.png" % bid)
@@ -650,6 +691,9 @@ func _connect_signals() -> void:
 		TimeWeatherManager.day_ended.connect(_on_day_ended)
 	if QuestManager != null:
 		QuestManager.mayor_rank_changed.connect(_on_mayor_rank_changed)
+	if EventManager != null:
+		EventManager.event_started.connect(_on_town_event_started)
+		EventManager.event_ended.connect(_on_town_event_ended)
 
 
 func _on_build_drawer_toggle() -> void:
@@ -727,6 +771,118 @@ func _on_day_ended(summary: Dictionary) -> void:
 func _on_mayor_rank_changed(new_level: int, title: String) -> void:
 	AudioManager.play_sfx("stage_sparkle", -1.0, 0.03)
 	GameManager.show_toast("恭喜晋升镇长 Lv.%d「%s」！" % [new_level, title])
+
+
+func _on_expand_town_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
+	_build_drawer.visible = false
+	_cancel_build_mode()
+	_exit_edit_mode(false)
+	if _overlay_layer.get_child_count() > 0:
+		return
+	var popup: Control = EXPAND_POPUP_SCRIPT.new() as Control
+	var mayor_lv: int = QuestManager.get_mayor_rank_level() if QuestManager != null else 1
+	popup.call("setup", _ground.MAP_SIZE, mayor_lv)
+	popup.connect("expand_confirmed", _on_town_expand_confirmed)
+	_overlay_layer.add_child(popup)
+
+
+func _on_town_expand_confirmed(next_size: int, cost: int) -> void:
+	if next_size <= _ground.MAP_SIZE:
+		return
+	if cost > 0 and not EconomyManager.spend_coins(cost):
+		AudioManager.play_sfx("cat_grumpy", -3.0, 0.05)
+		GameManager.show_toast("小鱼干不足（扩建需要 %d 小鱼干）~" % cost)
+		return
+	_apply_map_size_runtime(next_size)
+	EconomyManager.add_fame(40)
+	AudioManager.play_sfx("stage_sparkle", -1.0, 0.03)
+	AudioManager.play_sfx("build_place", -1.0, 0.04)
+	SaveManager.save_game()
+	GameManager.show_toast("小镇成功扩建至 %d×%d！河岸南侧与东侧新地块已开放建造~" % [next_size, next_size])
+
+
+func _apply_map_size_runtime(new_size: int) -> void:
+	GameManager.map_size = new_size
+	if _ground.has_method("set_map_size"):
+		_ground.call("set_map_size", new_size)
+	_setup_astar()
+	if _camera.has_method("update_bounds_for_map_size"):
+		_camera.call("update_bounds_for_map_size", new_size)
+
+
+func _on_capybara_pack_pressed() -> void:
+	AudioManager.play_sfx("ui_click")
+	_build_drawer.visible = false
+	if PackLoader.is_district_unlocked("capybara_onsen"):
+		GameManager.show_toast("卡皮巴拉温泉街已开通！在「建造」抽屉里即可建造「暖汤柚子温泉屋」~")
+		return
+	if PackLoader.unlock_capybara_onsen():
+		AudioManager.play_sfx("stage_sparkle", -1.0, 0.03)
+		AudioManager.play_sfx("build_place", -1.5, 0.04)
+		GameManager.show_toast("欢迎「柚子水豚」来串门！点「建造」可放「暖汤柚子温泉屋」~")
+	else:
+		AudioManager.play_sfx("cat_grumpy", -3.0, 0.05)
+		var cost: int = PackLoader.get_district_unlock_cost("capybara_onsen")
+		GameManager.show_toast("开通「卡皮巴拉温泉街」需要 %d 小鱼干，再赚一点再来吧~" % cost)
+
+
+func _on_town_event_started(ev: Dictionary) -> void:
+	if str(ev.get("id", "")) == "vip_visit":
+		_spawn_vip_visitor(ev)
+	else:
+		_clear_vip_visitor()
+
+
+func _on_town_event_ended(_event_id: String) -> void:
+	_clear_vip_visitor()
+
+
+func _sync_vip_visitor_from_event_manager() -> void:
+	if EventManager == null:
+		return
+	var ev: Dictionary = EventManager.get_active_event()
+	if str(ev.get("id", "")) == "vip_visit":
+		_spawn_vip_visitor(ev)
+
+
+func _spawn_vip_visitor(ev: Dictionary) -> void:
+	_clear_vip_visitor()
+	var shop_id: String = str(ev.get("target_shop_id", ""))
+	if shop_id.is_empty() or not _building_nodes.has(shop_id):
+		return
+	var nodes: Array = _building_nodes[shop_id] as Array
+	if nodes.is_empty():
+		return
+	var target_node: Node2D = nodes[0] as Node2D
+	if target_node == null or not is_instance_valid(target_node):
+		return
+	var vip_pos: Vector2 = target_node.position + Vector2(64.0, 36.0)
+	var vip: Node2D = VIP_VISITOR_SCRIPT.new() as Node2D
+	vip.call("setup", str(ev.get("vip_species_id", "cat_ragdoll")), shop_id, vip_pos, str(ev.get("vip_name", "VIP评审")))
+	_ysort_objects.add_child(vip)
+	_vip_visitor_agent = vip
+
+
+func _clear_vip_visitor() -> void:
+	if _vip_visitor_agent != null and is_instance_valid(_vip_visitor_agent):
+		_vip_visitor_agent.queue_free()
+	_vip_visitor_agent = null
+
+
+func _on_vip_focus_requested(shop_id: String) -> void:
+	if not _building_nodes.has(shop_id):
+		return
+	var nodes: Array = _building_nodes[shop_id] as Array
+	if nodes.is_empty():
+		return
+	var b_node: Node2D = nodes[0] as Node2D
+	if b_node == null or not is_instance_valid(b_node):
+		return
+	var tw := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_camera, "position", b_node.position, 0.35)
+	b_node.play_tap_bounce()
+	_interact_with_building(b_node)
 
 
 func _on_edit_toggle_pressed() -> void:
@@ -909,6 +1065,15 @@ func _on_world_tapped(world_pos: Vector2) -> void:
 		else:
 			_clear_edit_selection()
 		return
+
+	if _vip_visitor_agent != null and is_instance_valid(_vip_visitor_agent):
+		if _vip_visitor_agent.has_method("is_point_inside") and bool(_vip_visitor_agent.call("is_point_inside", world_pos)):
+			_vip_visitor_agent.call("play_tap_bounce")
+			AudioManager.play_sfx("stage_sparkle", -2.0, 0.04)
+			var vip_shop_id: String = str(_vip_visitor_agent.get("shop_id"))
+			if _building_nodes.has(vip_shop_id) and not (_building_nodes[vip_shop_id] as Array).is_empty():
+				_launch_building_minigame((_building_nodes[vip_shop_id] as Array)[0] as Node2D)
+			return
 
 	var tapped_stray: Node2D = _find_stray_at(world_pos)
 	if tapped_stray != null:
@@ -1278,6 +1443,9 @@ func _refresh_pack_hud_controls() -> void:
 	var dog_unlocked: bool = PackLoader.is_district_unlocked("dog_park")
 	if _bridge_hud_btn != null:
 		_bridge_hud_btn.text = "狗区 ✓" if dog_unlocked else "修断桥"
+	var capy_unlocked: bool = PackLoader.is_district_unlocked("capybara_onsen")
+	if _capybara_btn != null:
+		_capybara_btn.text = "温泉街 ✓" if capy_unlocked else "温泉街(500)"
 
 	for b_data in PackLoader.get_unlocked_pack_buildings():
 		if _pack_build_buttons.has(b_data.building_id):

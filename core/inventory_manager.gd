@@ -22,6 +22,7 @@ const SHOP_REQUIRED_ITEMS: Dictionary = {
 	"shop_cat_meal": "salmon",
 	"shop_grilled_fish": "fish_common",
 	"shop_dog_bbq": "bone_prime",
+	"shop_catnip_cafe": "catnip",
 }
 
 const ITEM_CATALOG: Array[Dictionary] = [
