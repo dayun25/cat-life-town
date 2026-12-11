@@ -33,11 +33,13 @@ func save_game() -> bool:
 		"inventory": InventoryManager.to_dict(),
 		"residents": resident_ids,
 		"shop_assignments": ResidentManager.shop_assignments.duplicate(),
+		"resident_life": ResidentManager.to_dict(),
 		"buildings": buildings_data,
 		"shop_levels": GameManager.shop_levels.duplicate(),
 		"unlocked_districts": GameManager.unlocked_districts.duplicate(),
 		"time_weather": TimeWeatherManager.to_dict() if TimeWeatherManager != null else {},
 		"quests": QuestManager.to_dict() if QuestManager != null else {},
+		"recipes": RecipeManager.to_dict() if RecipeManager != null else {},
 		"last_saved_unix": int(Time.get_unix_time_from_system()),
 	}
 
@@ -80,25 +82,11 @@ func apply_loaded_data(data: Dictionary) -> bool:
 	InventoryManager.apply_dict(inv_dict)
 
 	var saved_residents: Array = data.get("residents", [])
-	if not saved_residents.is_empty():
-		ResidentManager.residents.clear()
-		for sid in saved_residents:
-			var key := str(sid)
-			if ResidentManager.species_catalog.has(key):
-				var sp: SpeciesData = ResidentManager.species_catalog[key] as SpeciesData
-				if sp != null:
-					ResidentManager.residents.append(sp)
-
-	ResidentManager.shop_assignments.clear()
 	var raw_assignments: Variant = data.get("shop_assignments", {})
-	if typeof(raw_assignments) == TYPE_DICTIONARY:
-		var saved_assignments: Dictionary = raw_assignments as Dictionary
-		for bid_key in saved_assignments.keys():
-			var bid: String = str(bid_key)
-			var assigned_sid: String = str(saved_assignments[bid_key])
-			if ResidentManager.species_catalog.has(assigned_sid) and ResidentManager.has_collected_species(assigned_sid):
-				ResidentManager.shop_assignments[bid] = assigned_sid
-	ResidentManager.staff_assignments_changed.emit()
+	var saved_assignments: Dictionary = raw_assignments as Dictionary if typeof(raw_assignments) == TYPE_DICTIONARY else {}
+	var raw_resident_life: Variant = data.get("resident_life", {})
+	var resident_life_dict: Dictionary = raw_resident_life as Dictionary if typeof(raw_resident_life) == TYPE_DICTIONARY else {}
+	ResidentManager.apply_dict(resident_life_dict, saved_residents, saved_assignments)
 
 	var saved_levels: Dictionary = data.get("shop_levels", {})
 	GameManager.shop_levels.clear()
@@ -114,6 +102,11 @@ func apply_loaded_data(data: Dictionary) -> bool:
 		var raw_tw: Variant = data.get("time_weather", {})
 		if typeof(raw_tw) == TYPE_DICTIONARY and not (raw_tw as Dictionary).is_empty():
 			TimeWeatherManager.apply_dict(raw_tw as Dictionary)
+
+	if RecipeManager != null:
+		var raw_recipes: Variant = data.get("recipes", {})
+		var r_dict: Dictionary = raw_recipes as Dictionary if typeof(raw_recipes) == TYPE_DICTIONARY else {}
+		RecipeManager.apply_dict(r_dict)
 
 	if QuestManager != null:
 		var raw_quests: Variant = data.get("quests", {})

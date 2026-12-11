@@ -15,6 +15,7 @@ const INSPECTOR_SCRIPT := preload("res://ui/building_inspector_popup.gd")
 const WAREHOUSE_SCRIPT := preload("res://ui/warehouse_panel.gd")
 const QUEST_BOARD_SCRIPT := preload("res://ui/quest_board_panel.gd")
 const LEDGER_PANEL_SCRIPT := preload("res://ui/daily_ledger_panel.gd")
+const RECIPE_BOOK_SCRIPT := preload("res://ui/recipe_book_panel.gd")
 
 const MAX_STRAY_CATS: int = 1
 const STRAY_INITIAL_DELAY: float = 25.0
@@ -504,7 +505,7 @@ func _setup_build_drawer() -> void:
 	_build_cards_row.add_theme_constant_override("separation", 12)
 	scroll.add_child(_build_cards_row)
 
-	for bid in ["producer_garden", "producer_supply_dock", "shop_cat_meal", "shop_grooming", "shop_grilled_fish", "decor_cat_tree"]:
+	for bid in ["housing_cat_house", "producer_garden", "producer_supply_dock", "shop_cat_meal", "shop_grooming", "shop_grilled_fish", "decor_cat_tree"]:
 		var data: BuildingData = GameManager.building_catalog.get(bid) as BuildingData
 		if data != null:
 			_add_build_card(data, "res://assets/textures/buildings/%s.png" % bid)
@@ -1052,7 +1053,14 @@ func _interact_with_building(b_node: Node2D) -> void:
 	inspector.connect("open_roster_requested", func() -> void:
 		_open_roster_panel(true)
 	)
+	inspector.connect("open_recipe_book_requested", _open_recipe_book_panel)
 	_overlay_layer.add_child(inspector)
+
+
+func _open_recipe_book_panel(shop_id: String = "shop_cat_meal") -> void:
+	var panel: Control = RECIPE_BOOK_SCRIPT.new() as Control
+	panel.call("setup", shop_id)
+	_overlay_layer.add_child(panel)
 
 
 func _launch_building_minigame(b_node: Node2D) -> void:

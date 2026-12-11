@@ -48,6 +48,10 @@ func _process(delta: float) -> void:
 	_passive_accum += delta
 	if _passive_accum >= PASSIVE_TICK_SEC:
 		_passive_accum -= PASSIVE_TICK_SEC
+		if ResidentManager != null:
+			var rest_bonus: bool = _has_housing_or_rest_bonus()
+			var rest_mult: float = TimeWeatherManager.get_rest_efficiency_multiplier() if TimeWeatherManager != null else 1.0
+			ResidentManager.tick_stamina(PASSIVE_TICK_SEC * rest_mult, rest_bonus)
 		_apply_passive_income()
 
 
@@ -143,7 +147,8 @@ func calculate_offline_earnings(elapsed_sec: int) -> Dictionary:
 		var cell: Vector2i = entry.get("cell", Vector2i.ZERO) as Vector2i
 		var staff_mult: float = ResidentManager.get_shop_talent_multiplier(bid)
 		var synergy_mult: float = SynergyManager.get_multiplier_for(bid, cell) if SynergyManager != null else 1.0
-		total_coins += (data.coins_per_minute / 60.0) * float(clamped_sec) * staff_mult * synergy_mult * OFFLINE_EFFICIENCY
+		var recipe_mult: float = RecipeManager.get_shop_recipe_multiplier(bid) if RecipeManager != null else 1.0
+		total_coins += (data.coins_per_minute / 60.0) * float(clamped_sec) * staff_mult * synergy_mult * recipe_mult * OFFLINE_EFFICIENCY
 		total_fish += (data.fish_per_minute / 60.0) * float(clamped_sec) * staff_mult * OFFLINE_EFFICIENCY
 	return {
 		"coins": int(round(total_coins)),
@@ -243,6 +248,14 @@ func _accumulate_and_add_item(item_id: String, delta_amount: float) -> int:
 	return 0
 
 
+func _has_housing_or_rest_bonus() -> bool:
+	for entry in placed_buildings:
+		var bid: String = str(entry.get("building_id", ""))
+		if bid == "housing_cat_house" or bid == "decor_cat_tree":
+			return true
+	return false
+
+
 func _apply_passive_income() -> void:
 	var whole_total_coins: int = 0
 	var tick_min: float = PASSIVE_TICK_SEC / 60.0
@@ -260,7 +273,9 @@ func _apply_passive_income() -> void:
 		var staff_mult: float = ResidentManager.get_shop_talent_multiplier(bid)
 		var synergy_mult: float = SynergyManager.get_multiplier_for(bid, cell) if SynergyManager != null else 1.0
 		var time_weather_mult: float = TimeWeatherManager.get_income_multiplier(bid) if TimeWeatherManager != null else 1.0
-		var mult: float = fever_mult * staff_mult * synergy_mult * time_weather_mult
+		var recipe_mult: float = RecipeManager.get_shop_recipe_multiplier(bid) if RecipeManager != null else 1.0
+		var lucky_mult: float = ResidentManager.roll_lucky_bonus_multiplier(bid) if ResidentManager != null else 1.0
+		var mult: float = fever_mult * staff_mult * synergy_mult * time_weather_mult * recipe_mult * lucky_mult
 		var added_fish: int = 0
 
 		# 1. 上游产区自动生产原料进入 InventoryManager（fish_common 自动同步 EconomyManager.fish）
@@ -320,6 +335,9 @@ func _apply_passive_income() -> void:
 		var whole_b_coins: int = int(floor(b_acc))
 		_building_coin_accum[bid] = b_acc - float(whole_b_coins)
 		whole_total_coins += whole_b_coins
+
+		if data.category == "shop" and ResidentManager != null:
+			ResidentManager.grant_work_exp(bid, 2)
 
 		if TimeWeatherManager != null and (whole_b_coins > 0 or added_fish > 0):
 			TimeWeatherManager.record_daily_income(bid, whole_b_coins, added_fish)

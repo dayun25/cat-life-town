@@ -7,6 +7,7 @@ extends Control
 signal enter_minigame_requested(building_node: Node2D)
 signal harvest_requested(building_node: Node2D)
 signal open_roster_requested()
+signal open_recipe_book_requested(shop_id: String)
 signal closed()
 
 const BUILDING_TEXTURE_DIR := "res://assets/textures/buildings/"
@@ -50,6 +51,7 @@ var _switch_staff_btn: Button
 
 # Action row widgets
 var _upgrade_btn: Button
+var _recipe_btn: Button
 var _primary_cta_btn: Button
 var _cozy_note_panel: PanelContainer
 var _cozy_note_label: Label
@@ -81,8 +83,12 @@ func _connect_live_signals() -> void:
 		GameManager.fever_updated.connect(_on_fever_updated)
 	if is_instance_valid(ResidentManager):
 		ResidentManager.staff_assignments_changed.connect(_on_external_state_changed)
+		if ResidentManager.has_signal("resident_instances_changed"):
+			ResidentManager.resident_instances_changed.connect(_on_external_state_changed)
 	if is_instance_valid(SynergyManager):
 		SynergyManager.synergies_updated.connect(_on_external_state_changed)
+	if is_instance_valid(RecipeManager):
+		RecipeManager.recipes_updated.connect(_on_external_state_changed)
 
 
 func _on_resources_changed(_coins: int, _fish: int, _fame: int) -> void:
@@ -390,15 +396,29 @@ func _build_action_section(parent: VBoxContainer) -> void:
 	action_vbox.add_theme_constant_override("separation", 12)
 	parent.add_child(action_vbox)
 
+	var top_action_hbox := HBoxContainer.new()
+	top_action_hbox.add_theme_constant_override("separation", 12)
+	action_vbox.add_child(top_action_hbox)
+
 	_upgrade_btn = Button.new()
 	_upgrade_btn.name = "UpgradeButton"
 	_upgrade_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_upgrade_btn.custom_minimum_size = Vector2(0.0, 74.0)
-	_upgrade_btn.add_theme_font_size_override("font_size", 25)
-	_upgrade_btn.icon = StorybookUI.load_icon(ICON_COIN_FISH, 32)
+	_upgrade_btn.add_theme_font_size_override("font_size", 24)
+	_upgrade_btn.icon = StorybookUI.load_icon(ICON_COIN_FISH, 30)
 	StorybookUI.style_cta_button(_upgrade_btn, "gold", 18)
 	_upgrade_btn.pressed.connect(_on_upgrade_pressed)
-	action_vbox.add_child(_upgrade_btn)
+	top_action_hbox.add_child(_upgrade_btn)
+
+	_recipe_btn = Button.new()
+	_recipe_btn.name = "RecipeBookButton"
+	_recipe_btn.visible = false
+	_recipe_btn.custom_minimum_size = Vector2(210.0, 74.0)
+	_recipe_btn.add_theme_font_size_override("font_size", 23)
+	_recipe_btn.text = "菜谱研发"
+	StorybookUI.style_cta_button(_recipe_btn, "mint", 18)
+	_recipe_btn.pressed.connect(_on_recipe_btn_pressed)
+	top_action_hbox.add_child(_recipe_btn)
 
 	_primary_cta_btn = Button.new()
 	_primary_cta_btn.name = "PrimaryCtaButton"
@@ -455,13 +475,20 @@ func _refresh_view() -> void:
 	var active_synergies: Array[Dictionary] = SynergyManager.get_synergies_for(bid, origin_cell) if is_instance_valid(SynergyManager) else []
 	var synergy_mult: float = SynergyManager.get_multiplier_for(bid, origin_cell) if is_instance_valid(SynergyManager) else 1.0
 	var synergy_pct: int = int(round((synergy_mult - 1.0) * 100.0))
+	var recipe_mult: float = RecipeManager.get_shop_recipe_multiplier(bid) if is_instance_valid(RecipeManager) else 1.0
+	var recipe_pct: int = int(round((recipe_mult - 1.0) * 100.0))
+	var has_recipes: bool = RecipeCatalog.get_shop_ids().has(bid)
+	var rep_stars: int = RecipeManager.get_shop_reputation_stars(bid) if (is_instance_valid(RecipeManager) and has_recipes) else 0
 	var fever_mult: float = 2.0 if is_fever else 1.0
-	var combined_mult: float = level_mult * staff_mult * synergy_mult * fever_mult
+	var combined_mult: float = level_mult * staff_mult * synergy_mult * recipe_mult * fever_mult
 
 	_total_mult_label.text = "综合倍率 ×%.2f" % combined_mult
 	_rebuild_base_income_row(b_data, combined_mult)
 
-	_level_bonus_label.text = "• 等级加成：Lv.%d（+%d%%）" % [current_lv, level_pct]
+	if has_recipes and rep_stars > 0:
+		_level_bonus_label.text = "• 等级 Lv.%d（+%d%%） · 菜谱口碑 %d★（+%d%%）" % [current_lv, level_pct, rep_stars, recipe_pct]
+	else:
+		_level_bonus_label.text = "• 等级加成：Lv.%d（+%d%%）" % [current_lv, level_pct]
 
 	var assigned: SpeciesData = ResidentManager.get_assigned_species(bid) if is_instance_valid(ResidentManager) else null
 	if assigned != null:
@@ -604,13 +631,21 @@ func _refresh_staff_row(bid: String, assigned: SpeciesData, staff_pct: int) -> v
 		var sp_tex: Texture2D = _load_species_avatar(assigned.species_id)
 		_staff_avatar_rect.texture = sp_tex if sp_tex != null else StorybookUI.load_icon(ICON_CAT_PAW, 56)
 		_staff_avatar_rect.modulate = Color.WHITE
-		_staff_name_label.text = "驻店员工：%s" % assigned.display_name
-		if assigned.talent_shop_id == bid:
-			_staff_desc_label.text = "★ 天赋专长匹配！当前产出 +%d%%" % staff_pct
-			_staff_desc_label.add_theme_color_override("font_color", StorybookUI.COL_MINT_DARK)
+		var inst: ResidentInstance = ResidentManager.get_assigned_instance(bid) if is_instance_valid(ResidentManager) else null
+		if inst != null:
+			var trait_nm: String = ResidentManager.get_trait_name(inst.trait_id)
+			var tired_tag: String = " 💤困啦" if inst.is_tired() else ""
+			_staff_name_label.text = "%s（%s Lv.%d）%s" % [inst.nickname, assigned.display_name, inst.level, tired_tag]
+			_staff_desc_label.text = "• 体力 %d%% · 心情 %d%% · %s（+%d%%）" % [int(round(inst.stamina)), int(round(inst.mood)), trait_nm, staff_pct]
+			_staff_desc_label.add_theme_color_override("font_color", StorybookUI.COL_CORAL_DARK if inst.is_tired() else (StorybookUI.COL_MINT_DARK if assigned.talent_shop_id == bid else StorybookUI.COL_INK_SOFT))
 		else:
-			_staff_desc_label.text = "• 通用协助中（产出 +%d%%），换专长猫咪加成更高哦~" % staff_pct
-			_staff_desc_label.add_theme_color_override("font_color", StorybookUI.COL_INK_SOFT)
+			_staff_name_label.text = "驻店员工：%s" % assigned.display_name
+			if assigned.talent_shop_id == bid:
+				_staff_desc_label.text = "★ 天赋专长匹配！当前产出 +%d%%" % staff_pct
+				_staff_desc_label.add_theme_color_override("font_color", StorybookUI.COL_MINT_DARK)
+			else:
+				_staff_desc_label.text = "• 通用协助中（产出 +%d%%），换专长猫咪加成更高哦~" % staff_pct
+				_staff_desc_label.add_theme_color_override("font_color", StorybookUI.COL_INK_SOFT)
 	else:
 		_staff_avatar_rect.texture = StorybookUI.load_icon(ICON_CAT_PAW, 56)
 		_staff_avatar_rect.modulate = Color(0.55, 0.45, 0.36, 0.72)
@@ -624,12 +659,19 @@ func _refresh_action_row(b_data: BuildingData, current_lv: int) -> void:
 	var upgrade_cost: int = GameManager.get_upgrade_cost(bid) if is_instance_valid(GameManager) else -1
 	if upgrade_cost >= 0:
 		_upgrade_btn.disabled = false
-		_upgrade_btn.text = "升级 Lv.%d (%d 小鱼干)" % [current_lv + 1, upgrade_cost]
+		_upgrade_btn.text = "升级 Lv.%d (%d)" % [current_lv + 1, upgrade_cost]
 		StorybookUI.style_cta_button(_upgrade_btn, "gold", 18)
 	else:
 		_upgrade_btn.disabled = true
 		_upgrade_btn.text = "已满级 Lv.%d" % current_lv
 		StorybookUI.style_cta_button(_upgrade_btn, "cream", 18)
+
+	var has_recipes: bool = RecipeCatalog.get_shop_ids().has(bid)
+	_recipe_btn.visible = has_recipes
+	if has_recipes and is_instance_valid(RecipeManager):
+		var unlocked_cnt: int = RecipeManager.get_unlocked_count(bid)
+		var total_cnt: int = RecipeCatalog.get_recipes_for_shop(bid).size()
+		_recipe_btn.text = "菜谱 (%d/%d)" % [unlocked_cnt, total_cnt]
 
 	if b_data.minigame_scene_path != "":
 		_primary_cta_btn.visible = true
@@ -643,6 +685,10 @@ func _refresh_action_row(b_data: BuildingData, current_lv: int) -> void:
 		_primary_cta_btn.text = "收取产区物资"
 		_primary_cta_btn.icon = StorybookUI.load_icon(ICON_FRESH_FISH, 34)
 		StorybookUI.style_cta_button(_primary_cta_btn, "mint", 20)
+	elif b_data.building_id == "housing_cat_house":
+		_primary_cta_btn.visible = false
+		_cozy_note_panel.visible = true
+		_cozy_note_label.text = "提供 +4 居民床位，并让休息中的小猫体力恢复翻倍！"
 	else:
 		_primary_cta_btn.visible = false
 		_cozy_note_panel.visible = true
@@ -715,6 +761,15 @@ func _on_switch_staff_pressed() -> void:
 	if is_instance_valid(AudioManager):
 		AudioManager.play_sfx("ui_click")
 	open_roster_requested.emit()
+
+
+func _on_recipe_btn_pressed() -> void:
+	var b_data: BuildingData = _get_building_data()
+	if b_data == null:
+		return
+	if is_instance_valid(AudioManager):
+		AudioManager.play_sfx("ui_click")
+	open_recipe_book_requested.emit(b_data.building_id)
 
 
 func _on_backdrop_input(event: InputEvent) -> void:
