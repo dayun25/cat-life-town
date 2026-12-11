@@ -1,0 +1,208 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://minigames/fishing_pier/fishing_pier.gd" id="1_pier"]
+[ext_resource type="Script" path="res://minigames/fishing_pier/fishing_stage.gd" id="2_stage"]
+
+[node name="FishingPier" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_pier")
+
+[node name="Bg" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(1, 0.973, 0.925, 1)
+
+[node name="RootVBox" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = 28.0
+offset_right = -24.0
+offset_bottom = -28.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 14
+
+[node name="TopBar" type="HBoxContainer" parent="RootVBox"]
+custom_minimum_size = Vector2(0, 74)
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="BackBtn" type="Button" parent="RootVBox/TopBar"]
+custom_minimum_size = Vector2(170, 68)
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "← 回小镇"
+
+[node name="StatusLabel" type="Label" parent="RootVBox/TopBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.29, 0.208, 0.145, 1)
+theme_override_font_sizes/font_size = 26
+text = "喵喵钓鱼码头  |  第 1/3 竿"
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="HaulRow" type="HBoxContainer" parent="RootVBox"]
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="CastBadgesLabel" type="Label" parent="RootVBox/HaulRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.29, 0.208, 0.145, 1)
+theme_override_font_sizes/font_size = 23
+text = "鱼篓: ○  ○  ○"
+vertical_alignment = 1
+
+[node name="RewardLabel" type="Label" parent="RootVBox/HaulRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.55, 0.36, 0.20, 1)
+theme_override_font_sizes/font_size = 23
+text = "鲜鱼 +0  |  小鱼干 +0"
+horizontal_alignment = 2
+vertical_alignment = 1
+
+[node name="StagePanel" type="Panel" parent="RootVBox"]
+clip_contents = true
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="FishingStage" type="Control" parent="RootVBox/StagePanel"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("2_stage")
+
+[node name="BiteBanner" type="PanelContainer" parent="RootVBox/StagePanel"]
+visible = false
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -210.0
+offset_top = 150.0
+offset_right = 210.0
+offset_bottom = 242.0
+grow_horizontal = 2
+pivot_offset = Vector2(210, 46)
+mouse_filter = 2
+
+[node name="BiteLabel" type="Label" parent="RootVBox/StagePanel/BiteBanner"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.29, 0.208, 0.145, 1)
+theme_override_font_sizes/font_size = 34
+text = "！有鱼咬钩！"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="ReelHintLabel" type="Label" parent="RootVBox/StagePanel"]
+visible = false
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.04
+anchor_top = 0.87
+anchor_right = 0.96
+anchor_bottom = 0.95
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.29, 0.208, 0.145, 1)
+theme_override_colors/font_outline_color = Color(1, 0.973, 0.925, 0.95)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 26
+text = "按住向右拉 · 松开向左滑"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CatchCard" type="PanelContainer" parent="RootVBox/StagePanel"]
+visible = false
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -380.0
+offset_top = 36.0
+offset_right = 380.0
+offset_bottom = 356.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="VBox" type="VBoxContainer" parent="RootVBox/StagePanel/CatchCard"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="RarityLabel" type="Label" parent="RootVBox/StagePanel/CatchCard/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.31, 0.60, 0.41, 1)
+theme_override_font_sizes/font_size = 24
+text = "【常见】"
+horizontal_alignment = 1
+
+[node name="NameLabel" type="Label" parent="RootVBox/StagePanel/CatchCard/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.29, 0.208, 0.145, 1)
+theme_override_font_sizes/font_size = 34
+text = "小银鱼 · 沙丁鱼"
+horizontal_alignment = 1
+
+[node name="RewardLabel" type="Label" parent="RootVBox/StagePanel/CatchCard/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.75, 0.42, 0.16, 1)
+theme_override_font_sizes/font_size = 27
+text = "+3 鲜鱼"
+horizontal_alignment = 1
+
+[node name="FlavorLabel" type="Label" parent="RootVBox/StagePanel/CatchCard/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.36, 0.28, 0.21, 1)
+theme_override_font_sizes/font_size = 23
+text = "银光闪闪的鲜活小银鱼！"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="TipLabel" type="Label" parent="RootVBox"]
+custom_minimum_size = Vector2(0, 68)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.29, 0.208, 0.145, 1)
+theme_override_font_sizes/font_size = 25
+text = "点击下方按钮或运河水面抛竿，和三花一起悠闲垂钓吧~"
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="BottomBar" type="PanelContainer" parent="RootVBox"]
+custom_minimum_size = Vector2(0, 122)
+layout_mode = 2
+
+[node name="ActionBtn" type="Button" parent="RootVBox/BottomBar"]
+custom_minimum_size = Vector2(0, 108)
+layout_mode = 2
+theme_override_font_sizes/font_size = 30
+text = "抛竿下钩！(第 1/3 竿)"

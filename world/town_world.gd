@@ -204,12 +204,6 @@ func _on_world_tapped(world_pos: Vector2) -> void:
 
 func _interact_with_building(b_node: Node2D) -> void:
 	var b_data: BuildingData = b_node.data
-	if b_data.building_id == "producer_pier":
-		AudioManager.play_sfx("coin_earn", -2.0, 0.06)
-		EconomyManager.add_fish(3)
-		SaveManager.save_game()
-		GameManager.show_toast("从钓鱼码头收获 +3 条新鲜鱼！")
-		return
 	if b_data.minigame_scene_path != "":
 		AudioManager.play_sfx("ui_click")
 		var ctx := MiniGameContext.new()

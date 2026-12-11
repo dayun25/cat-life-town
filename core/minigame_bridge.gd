@@ -18,6 +18,8 @@ func finish_minigame(result: MiniGameResult) -> void:
 	if result.completed:
 		if result.fish_used > 0:
 			EconomyManager.spend_fish(result.fish_used)
+		if result.fish_earned > 0:
+			EconomyManager.add_fish(result.fish_earned)
 		if result.coins_earned > 0:
 			EconomyManager.add_coins(result.coins_earned)
 		if result.stars > 0:
