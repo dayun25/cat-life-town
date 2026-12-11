@@ -16,7 +16,9 @@ var _is_moving: bool = false
 
 var _bubble: Label
 var _bubble_timer: float = 0.0
+var _custom_texture: Texture2D = null
 const CHAT_LINES: Array[String] = ["喵呜~", "想吃三文鱼!", "呼噜噜", "今天好暖和", "哪里有猫薄荷?"]
+const DOG_CHAT_LINES: Array[String] = ["汪呜~ 小鱼干也好香!", "摇尾巴~", "大骨头烤好了吗!"]
 
 
 func setup(s_data: SpeciesData, grid_astar: AStarGrid2D, road_list: Array[Vector2i], start_cell: Vector2i) -> void:
@@ -27,8 +29,25 @@ func setup(s_data: SpeciesData, grid_astar: AStarGrid2D, road_list: Array[Vector
 	position = IsoGrid.grid_to_world(start_cell)
 	_anim_time = randf() * 6.28
 	_wait_timer = randf_range(0.4, 2.0)
+	_custom_texture = _resolve_species_texture()
 	_create_bubble()
 	queue_redraw()
+
+
+func _resolve_species_texture() -> Texture2D:
+	if species == null:
+		return null
+	var pack_tex := PackLoader.get_texture(species.species_id)
+	if pack_tex != null:
+		return pack_tex
+	var fallback_paths: Array[String] = [
+		"res://packs/pack_dogs/assets/%s.png" % species.species_id,
+		"res://assets/textures/%s.png" % species.species_id,
+	]
+	for path in fallback_paths:
+		if ResourceLoader.exists(path):
+			return load(path) as Texture2D
+	return null
 
 
 func _create_bubble() -> void:
@@ -95,7 +114,14 @@ func _pick_next_destination() -> void:
 func _show_random_chat() -> void:
 	if _bubble == null:
 		return
-	_bubble.text = CHAT_LINES[randi() % CHAT_LINES.size()]
+	var pool: Array[String] = CHAT_LINES
+	if species != null:
+		var pack_lines := PackLoader.get_chat_lines(species.animal_group)
+		if not pack_lines.is_empty():
+			pool = pack_lines
+		elif species.animal_group == "dog":
+			pool = DOG_CHAT_LINES
+	_bubble.text = pool[randi() % pool.size()]
 	_bubble.visible = true
 	_bubble_timer = 2.2
 
@@ -114,8 +140,13 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO, 18.0, Color("#4A3525", 0.22))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# 2. 身体与头部（支持左右翻转朝向）
+	# 2. 身体与头部（支持左右翻转朝向；扩展包贴图优先）
 	draw_set_transform(Vector2(0, bounce_y), 0.0, Vector2(_facing_dir / squash, squash))
+
+	if _custom_texture != null:
+		draw_texture_rect(_custom_texture, Rect2(Vector2(-36.0, -68.0), Vector2(72.0, 72.0)), false)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
 
 	# 尾巴
 	draw_line(Vector2(-12, -12), Vector2(-24, -22 + tail_swing), species.primary_color, 6.0, true)

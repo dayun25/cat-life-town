@@ -13,6 +13,7 @@ var is_fever: bool = false
 var _label: Label
 var _badge: Label
 var _bounce_tween: Tween
+var _custom_texture: Texture2D = null
 
 
 func setup(b_data: BuildingData, origin_cell: Vector2i, b_level: int = 1) -> void:
@@ -22,8 +23,25 @@ func setup(b_data: BuildingData, origin_cell: Vector2i, b_level: int = 1) -> voi
 	# 定位到占地最前方格子的中心，确保 Y-Sort 遮挡准确
 	var anchor_cell := origin_cell + Vector2i(data.footprint.x - 1, data.footprint.y - 1)
 	position = IsoGrid.grid_to_world(anchor_cell)
+	_custom_texture = _resolve_building_texture()
 	_build_labels()
 	queue_redraw()
+
+
+func _resolve_building_texture() -> Texture2D:
+	if data == null:
+		return null
+	var pack_tex := PackLoader.get_texture(data.building_id)
+	if pack_tex != null:
+		return pack_tex
+	var fallback_paths: Array[String] = [
+		"res://packs/pack_dogs/assets/%s.png" % data.building_id,
+		"res://assets/textures/%s.png" % data.building_id,
+	]
+	for path in fallback_paths:
+		if ResourceLoader.exists(path):
+			return load(path) as Texture2D
+	return null
 
 
 func set_fever(active: bool) -> void:
@@ -58,11 +76,13 @@ func get_occupied_cells() -> Array[Vector2i]:
 
 
 func _build_labels() -> void:
+	var label_y: float = -222.0 if _custom_texture != null else -145.0
+	var badge_y: float = -248.0 if _custom_texture != null else -172.0
 	if _label == null:
 		_label = Label.new()
 		_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_label.position = Vector2(-90, -145)
-		_label.custom_minimum_size = Vector2(180, 28)
+		_label.position = Vector2(-105, label_y)
+		_label.custom_minimum_size = Vector2(210, 28)
 		_label.add_theme_color_override("font_color", Color("#4A3525"))
 		_label.add_theme_color_override("font_outline_color", Color("#FFF8EC"))
 		_label.add_theme_constant_override("outline_size", 5)
@@ -73,7 +93,7 @@ func _build_labels() -> void:
 	if _badge == null:
 		_badge = Label.new()
 		_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_badge.position = Vector2(-80, -172)
+		_badge.position = Vector2(-80, badge_y)
 		_badge.custom_minimum_size = Vector2(160, 24)
 		_badge.text = "热潮 x2!"
 		_badge.visible = is_fever
@@ -107,6 +127,14 @@ func _draw() -> void:
 		p_front + shadow_offset, p_right + shadow_offset,
 		p_back + shadow_offset, p_left + shadow_offset
 	]), Color("#4A3525", 0.18))
+
+	# 扩展包/正式建筑 PNG 贴图优先渲染（精确对齐 2:1 等距底座）
+	if _custom_texture != null:
+		var footprint_scale: float = (span_x + span_y) / 4.0
+		var sprite_sz := Vector2(284.0, 284.0) * footprint_scale
+		var sprite_pos := Vector2(-sprite_sz.x * 0.5, p_front.y - sprite_sz.y * 0.908)
+		draw_texture_rect(_custom_texture, Rect2(sprite_pos, sprite_sz), false)
+		return
 
 	# 左右墙面（暖绘本双面明暗）
 	var left_wall := PackedVector2Array([

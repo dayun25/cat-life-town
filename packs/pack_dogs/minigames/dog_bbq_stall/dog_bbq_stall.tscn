@@ -1,0 +1,129 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://packs/pack_dogs/minigames/dog_bbq_stall/dog_bbq_stall.gd" id="1_bbq"]
+[ext_resource type="Script" path="res://packs/pack_dogs/minigames/dog_bbq_stall/dog_bbq_stage.gd" id="2_stage"]
+
+[node name="DogBbqStall" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_bbq")
+
+[node name="Bg" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.98, 0.94, 0.87, 1)
+
+[node name="RootVBox" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 28.0
+offset_top = 24.0
+offset_right = -28.0
+offset_bottom = -28.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 14
+
+[node name="TopBar" type="HBoxContainer" parent="RootVBox"]
+custom_minimum_size = Vector2(0, 64)
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="BackBtn" type="Button" parent="RootVBox/TopBar"]
+custom_minimum_size = Vector2(150, 56)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "← 回小镇"
+
+[node name="TitleLabel" type="Label" parent="RootVBox/TopBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
+theme_override_font_sizes/font_size = 28
+text = "汪汪大骨头烧烤摊 Lv.1"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="StatsRow" type="HBoxContainer" parent="RootVBox"]
+custom_minimum_size = Vector2(0, 46)
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TimerLabel" type="Label" parent="RootVBox/StatsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
+theme_override_font_sizes/font_size = 22
+text = "⏱ 倒计时: 30s"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="BonesLabel" type="Label" parent="RootVBox/StatsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
+theme_override_font_sizes/font_size = 22
+text = "🍖 大骨头: 0/3 | 预估 +0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="HeatZoneLabel" type="Label" parent="RootVBox/StatsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.79, 0.48, 0.09, 1)
+theme_override_font_sizes/font_size = 22
+text = "火候: ★ 黄金炭火区 ★"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Stage" type="Control" parent="RootVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+script = ExtResource("2_stage")
+
+[node name="TipLabel" type="Label" parent="RootVBox"]
+custom_minimum_size = Vector2(0, 56)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
+theme_override_font_sizes/font_size = 22
+text = "按住/连点「鼓风扇火」把炭火保持在【黄金炭火区】，烤出 3 根焦香大骨头！"
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="ControlsVBox" type="VBoxContainer" parent="RootVBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="FanBellowsBtn" type="Button" parent="RootVBox/ControlsVBox"]
+custom_minimum_size = Vector2(0, 96)
+layout_mode = 2
+theme_override_font_sizes/font_size = 28
+text = "🔥 鼓风扇火（按住 / 连点升温）"
+
+[node name="SubRow" type="HBoxContainer" parent="RootVBox/ControlsVBox"]
+custom_minimum_size = Vector2(0, 74)
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="GlazeBtn" type="Button" parent="RootVBox/ControlsVBox/SubRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 23
+text = "🍯 刷秘制蜂蜜酱"
+
+[node name="CoolFlipBtn" type="Button" parent="RootVBox/ControlsVBox/SubRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 23
+text = "💨 翻面散热 (-15°)"
