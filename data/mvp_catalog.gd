@@ -44,6 +44,11 @@ static func get_all_buildings() -> Dictionary:
 		"decor_cat_tree", "猫爬架广场", "decor", Vector2i(1, 1), 80,
 		4.0, 0.0, Color("#D8B88C"), Color("#9ED8BE"), ""
 	)
+	result["housing_cat_house"] = _make_building(
+		"housing_cat_house", "猫窝民宅", "housing", Vector2i(2, 2), 180,
+		0.0, 0.0, Color("#F3DFC1"), Color("#D97A54"), "",
+		"温馨双层猫耳木屋：+4 居民床位，并让休息中的小猫体力恢复翻倍！"
+	)
 	return result
 
 
@@ -68,7 +73,8 @@ static func _make_species(
 
 static func _make_building(
 	id: String, name_cn: String, cat: String, size: Vector2i, cost: int,
-	cpm: float, fpm: float, base_c: Color, roof_c: Color, mg_path: String
+	cpm: float, fpm: float, base_c: Color, roof_c: Color, mg_path: String,
+	desc: String = ""
 ) -> BuildingData:
 	var b := BuildingData.new()
 	b.building_id = id
@@ -81,4 +87,5 @@ static func _make_building(
 	b.base_color = base_c
 	b.roof_color = roof_c
 	b.minigame_scene_path = mg_path
+	b.description = desc
 	return b

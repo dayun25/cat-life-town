@@ -13,3 +13,4 @@ extends Resource
 @export var roof_color: Color = Color("#D97A54")
 @export var minigame_scene_path: String = ""
 @export var district_id: String = "cat_main_street"
+@export var description: String = ""
