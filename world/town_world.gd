@@ -29,7 +29,7 @@ func _ready() -> void:
 	# 聚焦到小镇中央
 	_camera.position = IsoGrid.grid_to_world(Vector2i(6, 6))
 
-	# 优先读取本地存档，否则初始化开场 2 栋建筑
+	# 优先读取本地存档，否则初始化完整开场小镇（3家核心店 + 钓鱼码头 + 猫爬架）
 	var loaded := SaveManager.load_game()
 	if SaveManager.apply_loaded_data(loaded) and not loaded.get("buildings", []).is_empty():
 		for b_entry in loaded["buildings"]:
@@ -38,12 +38,13 @@ func _ready() -> void:
 				var cell := Vector2i(int(b_entry.get("x", 4)), int(b_entry.get("y", 4)))
 				var lv := int(b_entry.get("level", GameManager.get_shop_level(bid)))
 				_place_building_internal(bid, cell, true, lv)
-		GameManager.show_toast("欢迎回到猫咪生活小镇！已自动读取上次存档~")
-	else:
-		_place_building_internal("producer_pier", Vector2i(3, 12), true, 1)
-		_place_building_internal("shop_cat_meal", Vector2i(4, 4), true, 1)
+		_ensure_starter_spots_present()
 		SaveManager.save_game()
-		GameManager.show_toast("欢迎来到猫咪生活小镇！点击店铺进店玩，或点下方建造新店~")
+		GameManager.show_toast("欢迎回到猫咪生活小镇！3 家店铺与码头已就位，直接点击开玩~")
+	else:
+		_ensure_starter_spots_present()
+		SaveManager.save_game()
+		GameManager.show_toast("欢迎来到猫咪生活小镇！直接点击 3 家店铺或钓鱼码头开玩~")
 
 	# 生成常驻小猫
 	for species in ResidentManager.residents:
@@ -162,6 +163,24 @@ func _on_minigame_requested(ctx: MiniGameContext) -> void:
 	_minigame_layer.add_child(inst)
 	if inst.has_method("start_with_context"):
 		inst.start_with_context(ctx)
+
+
+func _ensure_starter_spots_present() -> void:
+	var defaults: Array[Dictionary] = [
+		{"id": "producer_pier", "cell": Vector2i(3, 12)},
+		{"id": "shop_cat_meal", "cell": Vector2i(4, 4)},
+		{"id": "shop_grooming", "cell": Vector2i(8, 4)},
+		{"id": "shop_grilled_fish", "cell": Vector2i(4, 8)},
+		{"id": "decor_cat_tree", "cell": Vector2i(8, 8)},
+	]
+	for item in defaults:
+		var bid: String = item["id"]
+		if _building_nodes.has(bid) and not _building_nodes[bid].is_empty():
+			continue
+		var cell: Vector2i = item["cell"]
+		var b_data: BuildingData = GameManager.building_catalog[bid]
+		if _can_place_building(b_data, cell):
+			_place_building_internal(bid, cell, true, GameManager.get_shop_level(bid))
 
 
 func _place_building_internal(building_id: String, origin_cell: Vector2i, is_free_init: bool, b_level: int = 1) -> void:
