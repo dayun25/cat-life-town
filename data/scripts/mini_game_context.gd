@@ -8,3 +8,4 @@ extends Resource
 @export var assigned_staff_ids: Array[String] = []
 @export var available_fish: int = 0
 @export var trigger_reason: String = "normal" # "normal" | "vip" | "research" | "upgrade" | "stray_rescue"
+@export var target_species_id: String = ""
