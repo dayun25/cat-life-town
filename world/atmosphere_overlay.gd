@@ -501,7 +501,7 @@ func _cleanup_spawned_nodes() -> void:
 
 ## 世界坐标精致灯芯微光、柔和地面光斑与夜晚漂浮萤火虫绘制节点（克制不泛白）
 class _LanternGlowLayer extends Node2D:
-	const FIREFLY_COUNT: int = 34
+	const FIREFLY_COUNT: int = 44
 
 	var _sources: Array[Dictionary] = []
 	var _fireflies: Array[Dictionary] = []
@@ -513,10 +513,10 @@ class _LanternGlowLayer extends Node2D:
 
 	func _init_fireflies() -> void:
 		_fireflies.clear()
-		var center: Vector2 = IsoGrid.grid_to_world(Vector2i(15, 15))
+		var center: Vector2 = IsoGrid.grid_to_world(Vector2i(23, 23))
 		for i in range(FIREFLY_COUNT):
 			var angle: float = (float(i) / float(FIREFLY_COUNT)) * TAU + randf_range(-0.2, 0.2)
-			var dist: float = randf_range(220.0, 1850.0)
+			var dist: float = randf_range(240.0, 2650.0)
 			_fireflies.append({
 				"base": center + Vector2(cos(angle) * dist, sin(angle) * dist * 0.56),
 				"amp_x": randf_range(16.0, 42.0),

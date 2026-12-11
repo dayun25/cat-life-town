@@ -1,12 +1,12 @@
 # 04 · 开发路线图、当前进度与下一阶段 4 条推进路线
 
-## 0. 当前项目进度快照（MVP 4 路线 + 经营系统 v2.1–v2.3 + v3.0 32×32 六阶大世界全部合入 main ✅）
+## 0. 当前项目进度快照（MVP 4 路线 + 经营系统 v2.1–v2.3 + v3.1 48×48 宽敞六阶大世界全部合入 main ✅）
 
 截至目前，Godot 4.8 工程已跑通全量导入、**13 个 Autoload**、**6 家独立竖屏小游戏场景**与全量跨模块集成验收测试（0 脚本/解析报错）：
-- [x] **v3.0 · 32×32 六阶渐进解锁大世界地图（详见 [08-world-map-progression-v3-spec.md](08-world-map-progression-v3-spec.md)）**：
-  - **三层 2.5D 立体高程与六大地貌风貌**（`world/town_map_layout.gd`、`world/iso_grid.gd`、`world/iso_ground.gd`、`world/town_camera.gd`）：升级为 32×32 海滨半岛大世界，含平地渔港主街（`0`）、北坡石砌挡土墙梯田（`+1层`）、云端落樱神社山巅（`+2层`）、月牙海湾、冒雾温泉溪、双溪双桥与未解锁暖绘本云雾遮罩；建筑、路灯、装饰与漫步小猫全部支持高程平滑上下石阶与精准智能拾取；
-  - **9 处固定地形锚点 + 5 座全新暖绘本风地标美术**（`assets/textures/props/prop_windmill_tower.png` / `prop_dog_frisbee_plaza.png` / `prop_hot_spring_source.png` / `prop_coastal_lighthouse.png` / `prop_sakura_shrine.png`）：固定嵌于地形并散发专属商圈光环（`SynergyManager` 升级至 8 套商圈组合 + 海滨灯塔全城夜市 ×1.20 + 樱花神社全城招财 ×1.15）；
-  - **六阶渐进解锁体验与旧档无损迁移**（`ui/town_expand_popup.gd`、`world/region_signpost.gd`、`core/save_manager.gd`）：随镇长等级 Lv.1 → Lv.2 → Lv.3 → Lv.5 → Lv.7 → Lv.9 拨开云雾逐步解锁六大区域，支持点击大地图桥头/石阶浮动路标或「扩建土地」总览面板一键解锁，并自动将旧存档建筑无损迁移至 32×32 一阶渔港核心。
+- [x] **v3.1 · 48×48 宽敞六阶渐进解锁大世界地图（详见 [08-world-map-progression-v3-spec.md](08-world-map-progression-v3-spec.md)）**：
+  - **宽敞 48×48 三层立体地貌与环形散步路网**（`world/town_map_layout.gd`、`world/iso_grid.gd`、`world/iso_ground.gd`、`world/town_camera.gd`）：六个独立分区均扩容至宽敞尺度（单区 120–230+ 格自由沙盒，一阶核心商区自带 6×6 喷泉广场 + 外环林荫散步路网，东/西邻区各配双桥与环园步道），含平地渔港主街（`0`）、北坡石砌挡土墙梯田（`+1层`）、云端落樱神社山巅（`+2层`）、对称月牙海湾、冒雾温泉溪与未解锁暖绘本云雾遮罩；建筑、路灯、装饰与漫步小猫全部支持高程平滑上下石阶与精准智能拾取；
+  - **9 处固定地形锚点 + 5 座暖绘本风地标美术**（`assets/textures/props/prop_windmill_tower.png` / `prop_dog_frisbee_plaza.png` / `prop_hot_spring_source.png` / `prop_coastal_lighthouse.png` / `prop_sakura_shrine.png`）：固定嵌于地形并散发 5 格专属商圈光环（`SynergyManager` 8 套商圈组合 + 海滨灯塔全城夜市 ×1.20 + 樱花神社全城招财 ×1.15）；
+  - **六阶渐进解锁体验与旧档无损迁移**（`ui/town_expand_popup.gd`、`world/region_signpost.gd`、`core/save_manager.gd`）：随镇长等级 Lv.1 → Lv.2 → Lv.3 → Lv.5 → Lv.7 → Lv.9 拨开云雾逐步解锁六大区域，支持点击大地图桥头/石阶浮动路标或「扩建土地」总览面板一键解锁，并自动将 v3（32×32）及更早旧存档建筑无损迁移至 48×48 一阶渔港核心（`map_layout_version = 4`）。
 - [x] **经营系统 v2.1（第一期 · 经营骨架）**：
   - **多线原料供应链与仓库**（`core/inventory_manager.gd`、`ui/warehouse_panel.gd`）：8 种核心食材统一入库（上限 60，`fish_common` 与 `EconomyManager.fish` 双向同步），新增 2 座暖绘本风 2.5D 上游产区（`producer_garden` 暖阳小菜园、`producer_supply_dock` 海港补给站），支持手动采收（15s 冷却）与柔性缺货机制（库存为 0 降效至 35% + 建筑头顶缺料提示，永不卡死）；
   - **建筑详情面板与商圈邻接加成**（`core/synergy_manager.gd`、`ui/building_inspector_popup.gd`）：点击建筑弹出暖绘本详情弹窗（收益倍率拆解、一键原地升级、直达员工派驻、菜谱研发、进店营业/手动采收），落地 5 套 3 格内商圈组合加成，建造与移动建筑时实时预览触发组合；

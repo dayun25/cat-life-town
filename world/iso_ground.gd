@@ -1,10 +1,10 @@
 extends Node2D
 
-## 2.5D 暖绘本风 32×32 六阶大世界等距地面层（三层立体石砌台地、月牙海湾、双溪木桥/朱红竹桥、跨海石拱桥、六大地貌生态与未解锁柔雾云层）
+## 2.5D 暖绘本风 48×48 六阶大世界等距地面层（三层立体石砌台地、月牙海湾、双溪木桥/朱红竹桥、跨海石拱桥、六大地貌生态与未解锁柔雾云层）
 
 const MIN_MAP_SIZE: int = TownMapLayout.WORLD_SIZE
 const MAX_MAP_SIZE: int = TownMapLayout.WORLD_SIZE
-const SCENIC_PAD: int = 10
+const SCENIC_PAD: int = 8
 
 const COLOR_BACKDROP := Color("#C2DCAA")
 const COLOR_OCEAN_BACKDROP := Color("#6AB5D3")
@@ -208,16 +208,17 @@ func _outer_fade_factor(x: int, y: int) -> float:
 func _draw() -> void:
 	# 1. 最底层暖阳田园与南侧远海无缝底色
 	var bg_center: Vector2 = IsoGrid.grid_to_world(Vector2i(MAP_SIZE / 2, MAP_SIZE / 2))
-	draw_rect(Rect2(bg_center - Vector2(7600.0, 7600.0), Vector2(15200.0, 15200.0)), COLOR_BACKDROP, true)
+	draw_rect(Rect2(bg_center - Vector2(11000.0, 11000.0), Vector2(22000.0, 22000.0)), COLOR_BACKDROP, true)
 
-	# 南侧开阔远海地平线（从月牙海湾南岸向南方无限延展，消除镜头拉远时的色块断层）
-	var sea_west: Vector2 = IsoGrid.grid_to_world(Vector2i(-SCENIC_PAD - 30, 22))
-	var sea_east: Vector2 = IsoGrid.grid_to_world(Vector2i(MAP_SIZE + SCENIC_PAD + 30, 22))
-	var sea_south_e: Vector2 = sea_east + Vector2(3600.0, 5600.0)
-	var sea_south_w: Vector2 = sea_west + Vector2(-3600.0, 5600.0)
+	# 南侧开阔远海地平线（从月牙海湾北岸向南方无限延展，消除镜头拉远时的色块断层）
+	var horizon_y: int = TownMapLayout.get_bay_north(0)
+	var sea_west: Vector2 = IsoGrid.grid_to_world(Vector2i(-SCENIC_PAD - 36, horizon_y))
+	var sea_east: Vector2 = IsoGrid.grid_to_world(Vector2i(MAP_SIZE + SCENIC_PAD + 36, horizon_y))
+	var sea_south_e: Vector2 = sea_east + Vector2(5400.0, 8200.0)
+	var sea_south_w: Vector2 = sea_west + Vector2(-5400.0, 8200.0)
 	draw_colored_polygon(PackedVector2Array([sea_west, sea_east, sea_south_e, sea_south_w]), COLOR_OCEAN_BACKDROP)
 
-	# 2. 严格等距画家顺序（s = x + y 从北至南）绘制外圈远景 + 32×32 三层立体地形
+	# 2. 严格等距画家顺序（s = x + y 从北至南）绘制外圈远景 + 48×48 三层立体地形
 	var min_coord: int = -SCENIC_PAD
 	var max_coord: int = MAP_SIZE + SCENIC_PAD - 1
 	var min_s: int = min_coord * 2
@@ -276,9 +277,9 @@ func _draw_scenic_tile(x: int, y: int) -> void:
 		return
 
 	var grass_col: Color
-	if x >= MAP_SIZE and y >= 5:
+	if x >= MAP_SIZE and y >= 8:
 		grass_col = COLOR_DOG_A if (x + y) % 2 == 0 else COLOR_DOG_B
-	elif x < 0 and y >= 5:
+	elif x < 0 and y >= 8:
 		grass_col = COLOR_BAMBOO_A if (x + y) % 2 == 0 else COLOR_BAMBOO_B
 	elif y < 0:
 		grass_col = COLOR_FOREST_A if (x + y) % 2 == 0 else COLOR_FOREST_B
@@ -423,14 +424,16 @@ func _draw_stairs_tile(x: int, y: int, center: Vector2, elev: float, stage: int)
 		]), riser_col)
 		draw_line(a1, b1, COLOR_CLIFF_INK, 1.3, true)
 
-	# 两侧护坡石缘（六阶樱花长阶额外饰以朱红小灯柱点缀）
+	# 两侧护坡石缘（动态判定左右是否相邻石阶；六阶樱花长阶额外饰以朱红小灯柱点缀）
 	var curb_col: Color = COLOR_RED_RAIL if stage == 6 else COLOR_CLIFF_DARK
-	if x == 14 or x == 11 or x == 19:
+	var has_left_stair: bool = str(TownMapLayout.get_cell_info(Vector2i(x - 1, y)).get("type", "")) == "stairs"
+	var has_right_stair: bool = str(TownMapLayout.get_cell_info(Vector2i(x + 1, y)).get("type", "")) == "stairs"
+	if not has_left_stair:
 		draw_line(top_l, bot_l, curb_col, 3.2, true)
-	if x == 15 or x == 11 or x == 19:
+	if not has_right_stair:
 		draw_line(top_r, bot_r, curb_col, 3.2, true)
-	if stage == 6 and (x == 14 or x == 15):
-		var post_base: Vector2 = bot_l if x == 14 else bot_r
+	if stage == 6 and (not has_left_stair or not has_right_stair):
+		var post_base: Vector2 = bot_l if not has_left_stair else bot_r
 		draw_line(post_base, post_base + Vector2(0.0, -14.0), COLOR_RED_RAIL_DARK, 4.6, true)
 		draw_line(post_base, post_base + Vector2(0.0, -13.0), COLOR_RED_RAIL, 2.8, true)
 		draw_circle(post_base + Vector2(0.0, -15.0), 3.0, Color("#FFE2A8"))
@@ -440,7 +443,7 @@ func _draw_stairs_tile(x: int, y: int, center: Vector2, elev: float, stage: int)
 		return
 
 
-func _draw_stone_bridge_tile(x: int, _y: int, center: Vector2) -> void:
+func _draw_stone_bridge_tile(x: int, y: int, center: Vector2) -> void:
 	var deck_pts: PackedVector2Array = IsoGrid.diamond_points(center + Vector2(0.0, -3.0), 0.98)
 	# 桥侧厚度阴影
 	var thick: float = 10.0
@@ -461,10 +464,10 @@ func _draw_stone_bridge_tile(x: int, _y: int, center: Vector2) -> void:
 		var b: Vector2 = deck_pts[2].lerp(deck_pts[1], step)
 		draw_line(a, b, COLOR_ROAD_GROUT, 1.3, true)
 
-	# 跨海石桥双侧石砌矮护栏（桥沿 +y 方向跨海，x == 14 为西北侧，x == 15 为东南侧）
-	if x == 14:
+	# 跨海石桥双侧石砌矮护栏（动态判定桥面外缘）
+	if str(TownMapLayout.get_cell_info(Vector2i(x - 1, y)).get("type", "")) != "stone_bridge":
 		_draw_stone_parapet(deck_pts[0], deck_pts[3])
-	elif x == 15:
+	if str(TownMapLayout.get_cell_info(Vector2i(x + 1, y)).get("type", "")) != "stone_bridge":
 		_draw_stone_parapet(deck_pts[1], deck_pts[2])
 
 
@@ -478,7 +481,7 @@ func _draw_stone_parapet(a: Vector2, b: Vector2) -> void:
 		draw_line(p, p + Vector2(0.0, -h - 2.0), COLOR_STONE_BRIDGE_A, 2.6, true)
 
 
-func _draw_wood_bridge_tile(_x: int, y: int, center: Vector2, is_red_bamboo: bool) -> void:
+func _draw_wood_bridge_tile(x: int, y: int, center: Vector2, is_red_bamboo: bool) -> void:
 	var deck_pts: PackedVector2Array = IsoGrid.diamond_points(center + Vector2(0.0, -2.0), 0.98)
 	var deck_col: Color = COLOR_RED_BRIDGE_DECK if is_red_bamboo else COLOR_BRIDGE_DECK
 	draw_colored_polygon(deck_pts, deck_col)
@@ -490,12 +493,12 @@ func _draw_wood_bridge_tile(_x: int, y: int, center: Vector2, is_red_bamboo: boo
 		var b: Vector2 = deck_pts[3].lerp(deck_pts[2], step)
 		draw_line(a, b, COLOR_BRIDGE_PLANK, 1.5, true)
 
-	# 两侧护栏（y == 14 绘制东北侧护栏 pts[0]..pts[1]，y == 15 绘制西南侧护栏 pts[3]..pts[2]）
+	# 两侧护栏（自动适配单格便桥与双格主桥）
 	var rail_col: Color = COLOR_RED_RAIL if is_red_bamboo else COLOR_BRIDGE_RAIL
 	var rail_outline: Color = COLOR_RED_RAIL_DARK if is_red_bamboo else COLOR_FENCE_OUTLINE
-	if y == 14:
+	if not bool(TownMapLayout.get_cell_info(Vector2i(x, y - 1)).get("is_bridge", false)):
 		_draw_bridge_railing(deck_pts[0], deck_pts[1], rail_col, rail_outline, is_red_bamboo)
-	elif y == 15:
+	if not bool(TownMapLayout.get_cell_info(Vector2i(x, y + 1)).get("is_bridge", false)):
 		_draw_bridge_railing(deck_pts[3], deck_pts[2], rail_col, rail_outline, is_red_bamboo)
 
 
@@ -533,9 +536,10 @@ func _draw_water_tile(x: int, y: int, center: Vector2, pts: PackedVector2Array, 
 	elif wtype == "stream":
 		w_col = COLOR_STREAM_A if (x + y) % 2 == 0 else COLOR_STREAM_B
 	else:
-		if y >= 29:
+		var bay_n: int = TownMapLayout.get_bay_north(x)
+		if y >= bay_n + 10:
 			w_col = COLOR_WATER_DEEP
-		elif y >= 23:
+		elif y >= bay_n + 2:
 			w_col = COLOR_WATER_MID if (x + y) % 2 == 0 else COLOR_WATER_DEEP
 		else:
 			w_col = COLOR_WATER_SHALLOW if (x + y) % 2 == 0 else COLOR_WATER_MID
@@ -576,7 +580,7 @@ func _draw_water_tile(x: int, y: int, center: Vector2, pts: PackedVector2Array, 
 			draw_circle(sp + Vector2(-6.0, -5.0), 8.5, Color(1.0, 0.99, 0.96, 0.24))
 			draw_circle(sp + Vector2(4.0, -10.0), 6.5, Color(1.0, 0.99, 0.96, 0.28))
 			draw_circle(sp + Vector2(1.0, -16.0), 4.5, Color(1.0, 0.99, 0.96, 0.20))
-	elif wtype == "water" and y < 25 and h % 11 == 0:
+	elif wtype == "water" and y < TownMapLayout.BAY_SOUTH and h % 11 == 0:
 		# 月牙湾清澈水面偶尔点缀小睡莲/浮叶
 		var lp: Vector2 = center + Vector2(float((h % 22) - 11), float(((h / 5) % 10) - 4))
 		draw_set_transform(lp, 0.0, Vector2(1.12, 0.60))

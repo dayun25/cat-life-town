@@ -27,11 +27,11 @@ const DAILY_CHEST_REWARD_FAME: int = 30
 const INITIAL_RESIDENT_COUNT: int = 3
 
 const STARTER_PLACEMENTS: Dictionary = {
-	"producer_pier": Vector2i(10, 20),
-	"shop_cat_meal": Vector2i(10, 12),
-	"shop_grooming": Vector2i(17, 12),
-	"shop_grilled_fish": Vector2i(10, 16),
-	"decor_cat_tree": Vector2i(17, 16),
+	"producer_pier": Vector2i(15, 31),
+	"shop_cat_meal": Vector2i(17, 20),
+	"shop_grooming": Vector2i(27, 20),
+	"shop_grilled_fish": Vector2i(18, 25),
+	"decor_cat_tree": Vector2i(26, 25),
 }
 
 const MAIN_MILESTONES: Array[Dictionary] = [

@@ -138,14 +138,14 @@ func _ready() -> void:
 	_ground.set_unlocked_districts(GameManager.unlocked_districts)
 	_setup_astar()
 
-	# 按屏幕分辨率与长宽比自适应居中聚焦 32×32 中央渔港喷泉广场
+	# 按屏幕分辨率与长宽比自适应居中聚焦 48×48 中央渔港喷泉广场
 	_apply_responsive_camera_framing()
 	get_viewport().size_changed.connect(_on_viewport_resized)
 
 	if has_loaded_save:
 		QuestManager.set_loading_state(true)
 		GameManager.placed_buildings.clear()
-		var needs_v3_migration: bool = saved_layout_ver < 3
+		var needs_v4_migration: bool = saved_layout_ver < 4
 		for b_entry_var in raw_buildings:
 			if typeof(b_entry_var) != TYPE_DICTIONARY:
 				continue
@@ -154,12 +154,12 @@ func _ready() -> void:
 			if not GameManager.building_catalog.has(bid):
 				continue
 			var b_data: BuildingData = GameManager.building_catalog[bid] as BuildingData
-			var cell := Vector2i(int(b_entry.get("x", 10)), int(b_entry.get("y", 12)))
+			var cell := Vector2i(int(b_entry.get("x", 17)), int(b_entry.get("y", 20)))
 			var lv: int = int(b_entry.get("level", GameManager.get_shop_level(bid)))
-			if needs_v3_migration:
-				cell = _migrate_legacy_cell_to_v3(bid, b_data, cell)
+			if needs_v4_migration:
+				cell = _migrate_legacy_cell_to_v4(bid, b_data, cell, saved_layout_ver)
 			elif not _can_place_building(b_data, cell):
-				cell = _migrate_legacy_cell_to_v3(bid, b_data, cell)
+				cell = _migrate_legacy_cell_to_v4(bid, b_data, cell, saved_layout_ver)
 			if cell.x >= 0 and cell.y >= 0:
 				_place_building_internal(bid, cell, true, lv)
 		_ensure_starter_spots_present(false)
@@ -168,8 +168,8 @@ func _ready() -> void:
 		SynergyManager.recalculate(GameManager.placed_buildings)
 		_check_and_show_offline_earnings(prev_saved_unix)
 		SaveManager.save_game()
-		if needs_v3_migration:
-			GameManager.show_toast("小镇已无损升级至 32×32 六阶海滨大世界！随镇长等级逐步解锁新地貌~")
+		if needs_v4_migration:
+			GameManager.show_toast("小镇已无损扩建至 48×48 宽敞六阶大世界！猫猫们的散步街区宽敞多啦~")
 		else:
 			GameManager.show_toast("欢迎回到猫咪生活小镇！店铺与码头已就位，点击建筑查看经营详情~")
 	else:
@@ -179,7 +179,7 @@ func _ready() -> void:
 		QuestManager.set_loading_state(false)
 		SynergyManager.recalculate(GameManager.placed_buildings)
 		SaveManager.save_game()
-		GameManager.show_toast("欢迎来到 32×32 猫咪生活小镇！点击店铺营业，提升镇长等级逐步解锁六大区域~")
+		GameManager.show_toast("欢迎来到 48×48 宽敞猫咪生活小镇！点击店铺营业，提升镇长等级逐步解锁六大区域~")
 
 	# 生成固定地形锚点地标、外围树林、沿街路灯、浮动解锁路标、常驻动物与昼夜光影氛围层
 	PackLoader.sync_unlocked_packs()
@@ -203,21 +203,22 @@ func _ready() -> void:
 	_refresh_resource_hud(EconomyManager.coins, EconomyManager.fish, EconomyManager.fame)
 
 
-func _migrate_legacy_cell_to_v3(bid: String, b_data: BuildingData, old_cell: Vector2i) -> Vector2i:
+func _migrate_legacy_cell_to_v4(bid: String, b_data: BuildingData, old_cell: Vector2i, prev_ver: int = 3) -> Vector2i:
 	if bid == "producer_pier":
-		return Vector2i(10, 20)
+		return Vector2i(15, 31)
 	if bid == "producer_supply_dock" and GameManager.unlocked_districts.has("dog_park"):
-		return Vector2i(20, 20)
-	var preferred: Vector2i = old_cell + Vector2i(6, 8)
+		return Vector2i(31, 31)
+	var offset: Vector2i = Vector2i(8, 8) if prev_ver >= 3 else Vector2i(14, 14)
+	var preferred: Vector2i = old_cell + offset
 	var fallback: Vector2i = TownMapLayout.find_nearest_free_stage1_cell(preferred, b_data.footprint, _occupied_cells)
 	if fallback.x >= 0:
 		return fallback
-	return TownMapLayout.find_nearest_free_stage1_cell(Vector2i(10, 12), b_data.footprint, _occupied_cells)
+	return TownMapLayout.find_nearest_free_stage1_cell(Vector2i(17, 20), b_data.footprint, _occupied_cells)
 
 
 func _apply_responsive_camera_framing() -> void:
-	# 小镇初始视觉重心落在 32×32 一阶中央渔港喷泉广场 (14, 15)，兼顾月牙海湾码头与北坡石阶
-	_camera.position = IsoGrid.grid_to_world(Vector2i(14, 15)) + Vector2(0.0, 20.0)
+	# 小镇初始视觉重心落在 48×48 一阶中央渔港喷泉广场 (22, 23)，兼顾环形散步街区与月牙海湾
+	_camera.position = IsoGrid.grid_to_world(Vector2i(22, 23)) + Vector2(0.0, 20.0)
 	var vp_size: Vector2 = get_viewport_rect().size
 	if vp_size.x > 0.0 and vp_size.y > 0.0:
 		var ideal_zoom: float = clampf(vp_size.x / 1380.0, 0.62, 1.08)
@@ -292,9 +293,11 @@ func _setup_astar() -> void:
 	for x in range(TownMapLayout.WORLD_SIZE):
 		for y in range(TownMapLayout.WORLD_SIZE):
 			var c := Vector2i(x, y)
-			# 中央鱼形喷泉 (14..15, 14..15) 不可穿透，其余已解锁道路/石阶/跨河桥均可漫步通行
-			var is_fountain_core: bool = x >= 14 and x <= 15 and y >= 14 and y <= 15
-			if _ground.is_road(c) and not is_fountain_core:
+			# 中央鱼形喷泉、北坡风车水塔与山巅神社本体不可穿透，其余已解锁道路/石阶/跨河桥均可漫步通行
+			var is_fountain_core: bool = x >= 22 and x <= 23 and y >= 22 and y <= 23
+			var is_windmill_core: bool = x >= 22 and x <= 23 and y >= 9 and y <= 10
+			var is_shrine_core: bool = x >= 22 and x <= 23 and y >= 1 and y <= 2
+			if _ground.is_road(c) and not is_fountain_core and not is_windmill_core and not is_shrine_core:
 				_road_list.append(c)
 			else:
 				_astar.set_point_solid(c, true)
@@ -309,18 +312,19 @@ func _setup_astar() -> void:
 
 func _spawn_ambient_props() -> void:
 	# 1. 东侧溪流原木断桥视觉（修通东桥开通汪汪区后隐藏）
-	var east_bridge_world := IsoGrid.grid_to_world(Vector2i(23, 14)) + Vector2(18.0, 12.0)
+	var east_bridge_world := IsoGrid.grid_to_world(Vector2i(35, 22)) + Vector2(18.0, 12.0)
 	_broken_bridge_prop = PROP_SCRIPT.new()
 	_broken_bridge_prop.setup("prop_broken_bridge", east_bridge_world, 0.42, 22.0, 40.0, false)
 	_ysort_objects.add_child(_broken_bridge_prop)
 
-	# 2. 32×32 大世界外围田园树林与各风貌区点缀绿荫（绝不侵占自由建造沙盒）
+	# 2. 48×48 宽敞大世界外围田园树林与各风貌区点缀绿荫（绝不侵占自由建造沙盒）
 	var tree_cells: Array[Vector2i] = [
-		Vector2i(2, 2), Vector2i(5, 2), Vector2i(25, 2), Vector2i(28, 3),
-		Vector2i(1, 6), Vector2i(5, 7), Vector2i(1, 19), Vector2i(4, 20),
-		Vector2i(29, 7), Vector2i(30, 16), Vector2i(29, 20), Vector2i(7, 5),
-		Vector2i(23, 5), Vector2i(-2, 10), Vector2i(-2, 18), Vector2i(33, 12),
-		Vector2i(33, 18), Vector2i(10, -2), Vector2i(18, -2),
+		Vector2i(2, 3), Vector2i(6, 2), Vector2i(9, 4), Vector2i(11, 2), Vector2i(11, 5),
+		Vector2i(34, 2), Vector2i(34, 5), Vector2i(37, 3), Vector2i(41, 2), Vector2i(45, 4),
+		Vector2i(0, 10), Vector2i(0, 20), Vector2i(0, 29), Vector2i(4, 30),
+		Vector2i(46, 10), Vector2i(46, 20), Vector2i(46, 29), Vector2i(41, 30),
+		Vector2i(-3, 14), Vector2i(-3, 25), Vector2i(50, 15), Vector2i(50, 26),
+		Vector2i(17, -3), Vector2i(28, -3),
 	]
 	for tc in tree_cells:
 		if not _occupied_cells.has(tc):
@@ -329,15 +333,16 @@ func _spawn_ambient_props() -> void:
 			tree.setup("prop_tree_bush", IsoGrid.grid_to_world_elev(tc, elev), 0.38, 16.0, 30.0, true)
 			_ysort_objects.add_child(tree)
 
-	# 3. 沿六大风貌街区与石阶广场均匀分布复古暖光路灯（自动带地形高程，夜景通透不拥挤）
+	# 3. 沿六大风貌街区与石阶广场均匀分布复古暖光路灯（自动带地形高程，间距舒适、夜景通透不拥挤）
 	var lamp_cells: Array[Vector2i] = [
-		Vector2i(12, 12), Vector2i(16, 12), Vector2i(12, 17), Vector2i(16, 17),
-		Vector2i(12, 19), Vector2i(18, 19),
-		Vector2i(13, 8), Vector2i(16, 8), Vector2i(10, 6), Vector2i(19, 6),
-		Vector2i(24, 13), Vector2i(28, 13), Vector2i(24, 17),
-		Vector2i(5, 13), Vector2i(2, 15),
-		Vector2i(13, 25), Vector2i(17, 25),
-		Vector2i(13, 3), Vector2i(16, 3),
+		Vector2i(19, 19), Vector2i(26, 19), Vector2i(19, 26), Vector2i(26, 26),
+		Vector2i(13, 16), Vector2i(32, 16), Vector2i(13, 29), Vector2i(28, 29),
+		Vector2i(21, 30), Vector2i(24, 30),
+		Vector2i(15, 14), Vector2i(20, 12), Vector2i(25, 12), Vector2i(30, 14),
+		Vector2i(37, 21), Vector2i(37, 24), Vector2i(44, 14), Vector2i(44, 27),
+		Vector2i(8, 21), Vector2i(8, 24), Vector2i(3, 14), Vector2i(3, 27),
+		Vector2i(21, 38), Vector2i(24, 38), Vector2i(14, 39), Vector2i(32, 39),
+		Vector2i(21, 4), Vector2i(24, 4), Vector2i(16, 4), Vector2i(29, 4),
 	]
 	for lc in lamp_cells:
 		if not _occupied_cells.has(lc):
@@ -346,9 +351,10 @@ func _spawn_ambient_props() -> void:
 			lamp.setup("prop_street_lamp", IsoGrid.grid_to_world_elev(lc, elev), 0.30, 14.0, 18.0, true)
 			_ysort_objects.add_child(lamp)
 
-	# 4. 广场与滨海栈道暖木长椅与纸箱
+	# 4. 广场、北坡观景台与滨海栈道暖木长椅与纸箱
 	var bench_cells: Array[Vector2i] = [
-		Vector2i(13, 16), Vector2i(16, 13), Vector2i(9, 19), Vector2i(17, 19),
+		Vector2i(20, 24), Vector2i(25, 21), Vector2i(13, 30), Vector2i(25, 30),
+		Vector2i(20, 14), Vector2i(39, 21),
 	]
 	for bc in bench_cells:
 		if not _occupied_cells.has(bc):
@@ -402,7 +408,7 @@ func _sync_region_signposts() -> void:
 		var dist_id: String = str(stage_def.get("district_id", ""))
 		if dist_id == "cat_main_street" or GameManager.unlocked_districts.has(dist_id):
 			continue
-		var cell: Vector2i = stage_def.get("signpost_cell", Vector2i(14, 14)) as Vector2i
+		var cell: Vector2i = stage_def.get("signpost_cell", Vector2i(22, 22)) as Vector2i
 		var elev: float = TownMapLayout.get_elevation(cell)
 		var sp_node: Node2D = REGION_SIGNPOST_SCRIPT.new() as Node2D
 		sp_node.call(
@@ -426,11 +432,11 @@ func _refresh_signpost_affordability() -> void:
 
 
 func _ensure_unlocked_anchor_buildings() -> void:
-	# 解锁三阶汪汪公园与东港后，自动在东渔港 (20, 20) 落成固定海港补给船埠（若玩家尚未建）
+	# 解锁三阶汪汪公园与东港后，自动在东渔港 (31, 31) 落成固定海港补给船埠（若玩家尚未建）
 	if GameManager.unlocked_districts.has("dog_park"):
 		if not _building_nodes.has("producer_supply_dock") or (_building_nodes["producer_supply_dock"] as Array).is_empty():
 			if GameManager.building_catalog.has("producer_supply_dock"):
-				_place_building_internal("producer_supply_dock", Vector2i(20, 20), true, GameManager.get_shop_level("producer_supply_dock"))
+				_place_building_internal("producer_supply_dock", Vector2i(31, 31), true, GameManager.get_shop_level("producer_supply_dock"))
 
 
 func _style_toast_banner() -> void:
@@ -936,7 +942,7 @@ func _on_district_unlock_requested(district_id: String, cost: int, req_level: in
 	GameManager.show_toast("云雾散开！成功解锁「%s」新区域与专属地标锚点~" % st_title)
 
 	# 镜头温柔平移至新解锁区域入口庆祝
-	var focus_cell: Vector2i = st_def.get("signpost_cell", Vector2i(14, 14)) as Vector2i
+	var focus_cell: Vector2i = st_def.get("signpost_cell", Vector2i(22, 22)) as Vector2i
 	var focus_pos: Vector2 = IsoGrid.grid_to_world_elev(focus_cell, TownMapLayout.get_elevation(focus_cell))
 	var tw := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_camera, "position", focus_pos, 0.45)
@@ -1245,7 +1251,7 @@ func _on_world_tapped(world_pos: Vector2) -> void:
 			_interact_with_building(b_node)
 		return
 
-	if cell.x >= 22 and cell.x <= 24 and cell.y >= 13 and cell.y <= 15:
+	if cell.x >= 34 and cell.x <= 36 and cell.y >= 21 and cell.y <= 23:
 		_on_east_bridge_tapped()
 
 
@@ -1303,7 +1309,7 @@ func _spawn_stray_cat() -> void:
 
 	var candidate_cells: Array[Vector2i] = []
 	for c in _road_list:
-		if not used_cells.has(c) and c.x >= 8 and c.x <= 21 and c.y >= 10 and c.y <= 20:
+		if not used_cells.has(c) and c.x >= 12 and c.x <= 33 and c.y >= 16 and c.y <= 31:
 			candidate_cells.append(c)
 	var start_cell: Vector2i = candidate_cells[randi() % candidate_cells.size()] if not candidate_cells.is_empty() else _road_list[randi() % _road_list.size()]
 
@@ -1434,13 +1440,13 @@ func _on_minigame_requested(ctx: MiniGameContext) -> void:
 
 func _ensure_starter_spots_present(include_decor: bool = true) -> void:
 	var defaults: Array[Dictionary] = [
-		{"id": "producer_pier", "cell": Vector2i(10, 20)},
-		{"id": "shop_cat_meal", "cell": Vector2i(10, 12)},
-		{"id": "shop_grooming", "cell": Vector2i(17, 12)},
-		{"id": "shop_grilled_fish", "cell": Vector2i(10, 16)},
+		{"id": "producer_pier", "cell": Vector2i(15, 31)},
+		{"id": "shop_cat_meal", "cell": Vector2i(17, 20)},
+		{"id": "shop_grooming", "cell": Vector2i(27, 20)},
+		{"id": "shop_grilled_fish", "cell": Vector2i(18, 25)},
 	]
 	if include_decor:
-		defaults.append({"id": "decor_cat_tree", "cell": Vector2i(17, 16)})
+		defaults.append({"id": "decor_cat_tree", "cell": Vector2i(26, 25)})
 
 	for item in defaults:
 		var bid: String = str(item["id"])
@@ -1478,12 +1484,12 @@ func _can_place_building(b_data: BuildingData, origin_cell: Vector2i) -> bool:
 		if not TownMapLayout.is_cell_unlocked(c, GameManager.unlocked_districts):
 			return false
 		if b_data.building_id == "producer_pier":
-			if origin_cell != Vector2i(10, 20):
+			if origin_cell != Vector2i(15, 31):
 				return false
 			continue
 		if b_data.building_id == "producer_supply_dock":
-			# 既支持固定东港船埠 (20, 20)，也允许在已解锁平地上自由追加
-			if origin_cell == Vector2i(20, 20):
+			# 既支持固定东港船埠 (31, 31)，也允许在已解锁平地上自由追加
+			if origin_cell == Vector2i(31, 31):
 				continue
 		if absf(TownMapLayout.get_elevation(c) - base_elev) > 0.01:
 			return false
@@ -1571,7 +1577,7 @@ func _setup_bridge_landmark() -> void:
 		return
 	_bridge_landmark = Node2D.new()
 	_bridge_landmark.name = "EastBridgeLandmark"
-	_bridge_landmark.position = IsoGrid.grid_to_world(Vector2i(23, 14)) + Vector2(18.0, 12.0)
+	_bridge_landmark.position = IsoGrid.grid_to_world(Vector2i(35, 22)) + Vector2(18.0, 12.0)
 	_ysort_objects.add_child(_bridge_landmark)
 
 	_bridge_sprite = Sprite2D.new()
@@ -1636,7 +1642,7 @@ func _on_bridge_hud_btn_pressed() -> void:
 	_build_drawer.visible = false
 	_cancel_build_mode()
 	_exit_edit_mode(false)
-	var bridge_world: Vector2 = IsoGrid.grid_to_world(Vector2i(23, 14))
+	var bridge_world: Vector2 = IsoGrid.grid_to_world(Vector2i(35, 22))
 	var tw := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_camera, "position", bridge_world, 0.35)
 	_on_east_bridge_tapped()

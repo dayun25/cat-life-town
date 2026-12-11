@@ -1,9 +1,10 @@
 class_name TownMapLayout
 extends RefCounted
 
-## 32×32 六阶渐进解锁大世界地图统一地形真源（固定地形锚点 × 六大自由建造沙盒 × 三层立体高差）
+## 48×48 宽敞六阶渐进解锁大世界地图统一地形真源（固定地形锚点 × 六大宽敞自由建造沙盒 × 环形散步路网 × 三层立体高差）
 
-const WORLD_SIZE: int = 32
+const WORLD_SIZE: int = 48
+const BAY_SOUTH: int = 37
 const ELEV_STEP_PX: float = 24.0
 
 const STAGE_DEFS: Array[Dictionary] = [
@@ -13,9 +14,9 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"title": "渔港初心商街",
 		"req_level": 1,
 		"cost": 0,
-		"signpost_cell": Vector2i(14, 14),
+		"signpost_cell": Vector2i(22, 22),
 		"elev": 0.0,
-		"summary": "中央石板广场、月牙渔港湾与滨海木栈道，初始开放的核心街区。",
+		"summary": "6×6 中央喷泉广场、环形林荫步道、月牙渔港湾与滨海木栈道，宽敞开放的核心街区。",
 	},
 	{
 		"stage": 2,
@@ -23,9 +24,9 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"title": "北坡暖阳梯田",
 		"req_level": 2,
 		"cost": 250,
-		"signpost_cell": Vector2i(14, 9),
+		"signpost_cell": Vector2i(22, 15),
 		"elev": 1.0,
-		"summary": "+1 层石砌高台与四处石阶，俯瞰渔港海湾的暖阳田园沙盒。",
+		"summary": "+1 层石砌高台、四处石阶与环山风车观景道，俯瞰渔港海湾的大片暖阳田园沙盒。",
 	},
 	{
 		"stage": 3,
@@ -33,9 +34,9 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"title": "汪汪公园与东港",
 		"req_level": 3,
 		"cost": 350,
-		"signpost_cell": Vector2i(23, 14),
+		"signpost_cell": Vector2i(35, 22),
 		"elev": 0.0,
-		"summary": "跨东溪原木桥进入阳光草坡与东渔港货栈，迎接柯基与柴犬伙伴。",
+		"summary": "跨东溪双木桥进入开阔阳光草坡、环园慢跑道与东渔港货栈，迎接柯基与柴犬伙伴。",
 	},
 	{
 		"stage": 4,
@@ -43,9 +44,9 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"title": "卡皮巴拉竹林温泉谷",
 		"req_level": 5,
 		"cost": 500,
-		"signpost_cell": Vector2i(6, 14),
+		"signpost_cell": Vector2i(10, 22),
 		"elev": 0.0,
-		"summary": "跨西溪朱红竹桥进入青苔竹林与冒雾热泉溪，迎来水豚疗愈谷。",
+		"summary": "跨西溪朱红竹桥进入幽静青苔竹林、环谷石板路与冒雾热泉溪，迎来水豚疗愈谷。",
 	},
 	{
 		"stage": 5,
@@ -53,9 +54,9 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"title": "南岬灯塔与海鲜半岛",
 		"req_level": 7,
 		"cost": 850,
-		"signpost_cell": Vector2i(14, 22),
+		"signpost_cell": Vector2i(22, 33),
 		"elev": 0.0,
-		"summary": "跨海石拱桥连通三面环海沙滩半岛，夜晚灯塔光束照耀全城夜市。",
+		"summary": "跨海石拱桥连通开阔三面环海沙滩半岛与海滨长廊，夜晚灯塔光束照耀全城夜市。",
 	},
 	{
 		"stage": 6,
@@ -63,9 +64,9 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"title": "云端樱花神社山巅",
 		"req_level": 9,
 		"cost": 1400,
-		"signpost_cell": Vector2i(14, 4),
+		"signpost_cell": Vector2i(22, 7),
 		"elev": 2.0,
-		"summary": "+2 层最高落樱台地与朱红鸟居长阶，招财猫神社祈福全城营业额。",
+		"summary": "+2 层最高落樱台地、朱红鸟居长阶与云端观景长廊，招财猫神社祈福全城营业额。",
 	},
 ]
 
@@ -77,8 +78,8 @@ const ANCHOR_DEFS: Array[Dictionary] = [
 		"kind": "building",
 		"stage": 1,
 		"district_id": "cat_main_street",
-		"cell": Vector2i(10, 20),
-		"origin": Vector2i(10, 20),
+		"cell": Vector2i(15, 31),
+		"origin": Vector2i(15, 31),
 		"footprint": Vector2i(2, 2),
 		"elev": 0.0,
 	},
@@ -89,8 +90,8 @@ const ANCHOR_DEFS: Array[Dictionary] = [
 		"kind": "prop",
 		"stage": 1,
 		"district_id": "cat_main_street",
-		"cell": Vector2i(14, 14),
-		"origin": Vector2i(14, 14),
+		"cell": Vector2i(22, 22),
+		"origin": Vector2i(22, 22),
 		"footprint": Vector2i(2, 2),
 		"elev": 0.0,
 	},
@@ -101,8 +102,8 @@ const ANCHOR_DEFS: Array[Dictionary] = [
 		"kind": "prop",
 		"stage": 2,
 		"district_id": "north_terrace",
-		"cell": Vector2i(14, 7),
-		"origin": Vector2i(14, 7),
+		"cell": Vector2i(22, 9),
+		"origin": Vector2i(22, 9),
 		"footprint": Vector2i(2, 2),
 		"elev": 1.0,
 	},
@@ -113,8 +114,8 @@ const ANCHOR_DEFS: Array[Dictionary] = [
 		"kind": "building",
 		"stage": 3,
 		"district_id": "dog_park",
-		"cell": Vector2i(20, 20),
-		"origin": Vector2i(20, 20),
+		"cell": Vector2i(31, 31),
+		"origin": Vector2i(31, 31),
 		"footprint": Vector2i(2, 2),
 		"elev": 0.0,
 	},
@@ -125,8 +126,8 @@ const ANCHOR_DEFS: Array[Dictionary] = [
 		"kind": "prop",
 		"stage": 3,
 		"district_id": "dog_park",
-		"cell": Vector2i(26, 14),
-		"origin": Vector2i(26, 14),
+		"cell": Vector2i(41, 18),
+		"origin": Vector2i(41, 18),
 		"footprint": Vector2i(2, 2),
 		"elev": 0.0,
 	},
@@ -137,8 +138,8 @@ const ANCHOR_DEFS: Array[Dictionary] = [
 		"kind": "prop",
 		"stage": 4,
 		"district_id": "capybara_onsen",
-		"cell": Vector2i(2, 12),
-		"origin": Vector2i(2, 12),
+		"cell": Vector2i(4, 17),
+		"origin": Vector2i(4, 17),
 		"footprint": Vector2i(2, 2),
 		"elev": 0.0,
 	},
@@ -149,8 +150,8 @@ const ANCHOR_DEFS: Array[Dictionary] = [
 		"kind": "prop",
 		"stage": 5,
 		"district_id": "south_lighthouse",
-		"cell": Vector2i(20, 28),
-		"origin": Vector2i(20, 28),
+		"cell": Vector2i(32, 42),
+		"origin": Vector2i(32, 42),
 		"footprint": Vector2i(2, 2),
 		"elev": 0.0,
 	},
@@ -161,8 +162,8 @@ const ANCHOR_DEFS: Array[Dictionary] = [
 		"kind": "prop",
 		"stage": 5,
 		"district_id": "south_lighthouse",
-		"cell": Vector2i(12, 27),
-		"origin": Vector2i(12, 27),
+		"cell": Vector2i(15, 41),
+		"origin": Vector2i(15, 41),
 		"footprint": Vector2i(2, 2),
 		"elev": 0.0,
 	},
@@ -173,8 +174,8 @@ const ANCHOR_DEFS: Array[Dictionary] = [
 		"kind": "prop",
 		"stage": 6,
 		"district_id": "sakura_shrine",
-		"cell": Vector2i(14, 1),
-		"origin": Vector2i(14, 1),
+		"cell": Vector2i(22, 1),
+		"origin": Vector2i(22, 1),
 		"footprint": Vector2i(2, 2),
 		"elev": 2.0,
 	},
@@ -182,7 +183,8 @@ const ANCHOR_DEFS: Array[Dictionary] = [
 
 
 static func get_bay_north(x: int) -> int:
-	return 21 + int(round(sin(float(x - 15.5) * 0.22) * 1.1))
+	# 对称月牙湾岸线：中心微微内凹至 y=31，东西渔港码头落于 y=32，东西岬角延展至 y=33
+	return 32 - int(round(cos(float(x - 23.5) * 0.18) * 1.1))
 
 
 static func _make_info(
@@ -217,98 +219,142 @@ static func get_cell_info(cell: Vector2i) -> Dictionary:
 	if x < 0 or x >= WORLD_SIZE or y < 0 or y >= WORLD_SIZE:
 		return _make_info(0, "", "outer", 0.0, false, false, false, false, false, "")
 
-	# 1. Stage 6: 云端樱花神社山巅 (elev = 2.0, stairs elev = 1.5)
-	if y <= 4 and x >= 8 and x <= 21:
-		if y == 4 and (x == 14 or x == 15):
+	# 1. Stage 6: 云端樱花神社山巅 (x: 13..32, y: 0..7, elev = 2.0, stairs elev = 1.5)
+	if y <= 7 and x >= 13 and x <= 32:
+		if y == 7 and (x == 22 or x == 23):
 			return _make_info(6, "sakura_shrine", "stairs", 1.5, false, true, false, false, true, "云端樱花神社山巅")
-		if x == 14 or x == 15:
+		if (x == 22 or x == 23) and y >= 1:
+			return _make_info(6, "sakura_shrine", "shrine_road", 2.0, false, true, false, false, false, "云端樱花神社山巅")
+		if y == 5 and x >= 15 and x <= 30:
 			return _make_info(6, "sakura_shrine", "shrine_road", 2.0, false, true, false, false, false, "云端樱花神社山巅")
 		return _make_info(6, "sakura_shrine", "sakura", 2.0, true, false, false, false, false, "云端樱花神社山巅")
 
-	# 2. Stage 2: 北坡暖阳梯田 (elev = 1.0, stairs elev = 0.5)
-	if y >= 5 and y <= 9 and x >= 7 and x <= 23:
-		if y == 9 and (x == 11 or x == 14 or x == 15 or x == 19):
+	# 2. Stage 2: 北坡暖阳梯田 (x: 11..34, y: 8..15, elev = 1.0, stairs elev = 0.5)
+	if y >= 8 and y <= 15 and x >= 11 and x <= 34:
+		if y == 15 and (x == 14 or x == 22 or x == 23 or x == 31):
 			return _make_info(2, "north_terrace", "stairs", 0.5, false, true, false, false, true, "北坡暖阳梯田")
-		if x == 14 or x == 15:
+		# 环绕风车水塔 (22..23, 9..10) 的小观景石板圈，让猫咪可绕行风车直通樱花长阶
+		if x >= 21 and x <= 24 and y >= 8 and y <= 11:
+			return _make_info(2, "north_terrace", "road", 1.0, false, true, false, false, false, "北坡暖阳梯田")
+		if x == 22 or x == 23:
+			return _make_info(2, "north_terrace", "road", 1.0, false, true, false, false, false, "北坡暖阳梯田")
+		if y == 13 and x >= 14 and x <= 31:
+			return _make_info(2, "north_terrace", "road", 1.0, false, true, false, false, false, "北坡暖阳梯田")
+		if (x == 14 or x == 31) and y >= 13 and y <= 14:
 			return _make_info(2, "north_terrace", "road", 1.0, false, true, false, false, false, "北坡暖阳梯田")
 		return _make_info(2, "north_terrace", "plateau", 1.0, true, false, false, false, false, "北坡暖阳梯田")
 
-	# 3. Crescent Ocean Bay (y in [bay_north, 25))
+	# 3. Crescent Ocean Bay (y in [bay_north, BAY_SOUTH))
 	var bay_north: int = get_bay_north(x)
-	var bay_south: int = 25
-	var in_bay: bool = y >= bay_north and y < bay_south
+	var in_bay: bool = y >= bay_north and y < BAY_SOUTH
 	if in_bay:
-		if x == 14 or x == 15:
+		if x == 22 or x == 23:
 			return _make_info(5, "south_lighthouse", "stone_bridge", 0.0, false, true, false, true, false, "南岬灯塔与海鲜半岛")
-		if (x == 10 or x == 11) and y <= bay_north + 1:
+		if (x == 15 or x == 16) and y <= bay_north + 1:
 			return _make_info(1, "cat_main_street", "pier", 0.0, false, false, true, false, false, "渔港初心商街")
-		if (x == 20 or x == 21) and y <= bay_north + 1:
+		if (x == 31 or x == 32) and y <= bay_north + 1:
 			return _make_info(3, "dog_park", "pier", 0.0, false, false, true, false, false, "汪汪公园与东港")
 		return _make_info(1, "cat_main_street", "water", 0.0, false, false, true, false, false, "月牙渔港湾")
 
-	# 4. Stage 5: 南岬灯塔与海鲜半岛 & 南侧远海 (y >= 25)
-	if y >= bay_south:
-		var dist_c: int = absi(x - 15)
-		var max_w: int = 9 if y <= 28 else (7 if y == 29 else 4)
-		if dist_c <= max_w and y <= 30:
-			if (x == 14 or x == 15) and y <= 28:
+	# 4. Stage 5: 南岬灯塔与海鲜半岛 & 南侧远海 (y >= BAY_SOUTH)
+	if y >= BAY_SOUTH:
+		var dist_c: int = absi(x - 23)
+		var max_w: int = 14 if y <= 43 else (11 if y == 44 else (8 if y == 45 else 5))
+		if dist_c <= max_w and y <= 46:
+			if (x == 22 or x == 23) and y <= 44:
+				return _make_info(5, "south_lighthouse", "pier_walk", 0.0, false, true, false, false, false, "南岬灯塔与海鲜半岛")
+			if y == 40 and x >= 12 and x <= 34:
 				return _make_info(5, "south_lighthouse", "pier_walk", 0.0, false, true, false, false, false, "南岬灯塔与海鲜半岛")
 			var is_shore_border: bool = (
 				dist_c == max_w
-				or y == 25
-				or y == 30
-				or (y == 28 and dist_c > 7)
-				or (y == 29 and dist_c > 4)
+				or y == BAY_SOUTH
+				or y == 46
+				or (y == 43 and dist_c > 11)
+				or (y == 44 and dist_c > 8)
+				or (y == 45 and dist_c > 5)
 			)
 			if is_shore_border:
 				return _make_info(5, "south_lighthouse", "sand", 0.0, true, false, false, false, false, "南岬灯塔与海鲜半岛")
 			return _make_info(5, "south_lighthouse", "peninsula", 0.0, true, false, false, false, false, "南岬灯塔与海鲜半岛")
 		return _make_info(1, "cat_main_street", "water", 0.0, false, false, true, false, false, "南岬海域")
 
-	# 5. Stage 4: 西侧热泉溪与卡皮巴拉竹林温泉谷 (x <= 6, plus x == 7 & y <= 4 northern woods flank)
-	if x == 6:
-		if y >= 6 and y < bay_north:
-			if y == 14 or y == 15:
+	# 5. Stage 4: 西侧热泉溪与卡皮巴拉竹林温泉谷 (x <= 10, 另含山巅西侧林缘 x in 11..12, y <= 7)
+	if x == 10:
+		if y >= 9 and y < bay_north:
+			if y == 22 or y == 23 or y == 17:
 				return _make_info(4, "capybara_onsen", "red_bridge", 0.0, false, true, false, true, false, "卡皮巴拉竹林温泉谷")
 			return _make_info(4, "capybara_onsen", "hot_stream", 0.0, false, false, true, false, false, "卡皮巴拉竹林温泉谷")
 		return _make_info(4, "capybara_onsen", "forest_edge", 0.0, false, false, false, false, false, "卡皮巴拉竹林温泉谷")
 
-	if x <= 5:
-		if y < 5:
+	if x <= 9:
+		if y < 8:
 			return _make_info(4, "capybara_onsen", "forest_edge", 0.0, false, false, false, false, false, "卡皮巴拉竹林温泉谷")
-		if y == 14 or y == 15:
+		# 竹林温泉谷环路与双桥连接道
+		if (y == 22 or y == 23) and x >= 2:
+			return _make_info(4, "capybara_onsen", "road", 0.0, false, true, false, false, false, "卡皮巴拉竹林温泉谷")
+		if y == 17 and x >= 7:
+			return _make_info(4, "capybara_onsen", "road", 0.0, false, true, false, false, false, "卡皮巴拉竹林温泉谷")
+		if (x == 2 or x == 7) and y >= 13 and y <= 28:
+			return _make_info(4, "capybara_onsen", "road", 0.0, false, true, false, false, false, "卡皮巴拉竹林温泉谷")
+		if (y == 13 or y == 28) and x >= 2 and x <= 7:
 			return _make_info(4, "capybara_onsen", "road", 0.0, false, true, false, false, false, "卡皮巴拉竹林温泉谷")
 		return _make_info(4, "capybara_onsen", "bamboo", 0.0, true, false, false, false, false, "卡皮巴拉竹林温泉谷")
 
-	if x == 7 and y <= 4:
+	if (x == 11 or x == 12) and y <= 7:
 		return _make_info(4, "capybara_onsen", "forest_edge", 0.0, false, false, false, false, false, "卡皮巴拉竹林温泉谷")
 
-	# 6. Stage 3: 东溪与汪汪公园 (x >= 23, plus x == 22 & y <= 4 northern woods flank)
-	if x == 23:
-		if y >= 6 and y < bay_north:
-			if y == 14 or y == 15:
+	# 6. Stage 3: 东溪与汪汪公园 (x >= 35, 另含山巅东侧林缘 x in 33..34, y <= 7)
+	if x == 35:
+		if y >= 9 and y < bay_north:
+			if y == 22 or y == 23 or y == 17:
 				return _make_info(3, "dog_park", "bridge", 0.0, false, true, false, true, false, "汪汪公园与东港")
 			return _make_info(3, "dog_park", "stream", 0.0, false, false, true, false, false, "汪汪公园与东港")
 		return _make_info(3, "dog_park", "forest_edge", 0.0, false, false, false, false, false, "汪汪公园与东港")
 
-	if x >= 24:
-		if y < 5:
+	if x >= 36:
+		if y < 8:
 			return _make_info(3, "dog_park", "forest_edge", 0.0, false, false, false, false, false, "汪汪公园与东港")
-		if y == 14 or y == 15:
+		# 汪汪公园大草坡环园慢跑道与双桥连接道
+		if (y == 22 or y == 23) and x <= 45:
+			return _make_info(3, "dog_park", "road", 0.0, false, true, false, false, false, "汪汪公园与东港")
+		if y == 17 and x <= 38:
+			return _make_info(3, "dog_park", "road", 0.0, false, true, false, false, false, "汪汪公园与东港")
+		if (x == 38 or x == 45) and y >= 13 and y <= 28:
+			return _make_info(3, "dog_park", "road", 0.0, false, true, false, false, false, "汪汪公园与东港")
+		if (y == 13 or y == 28) and x >= 38 and x <= 45:
 			return _make_info(3, "dog_park", "road", 0.0, false, true, false, false, false, "汪汪公园与东港")
 		return _make_info(3, "dog_park", "dog", 0.0, true, false, false, false, false, "汪汪公园与东港")
 
-	if x == 22 and y <= 4:
+	if (x == 33 or x == 34) and y <= 7:
 		return _make_info(3, "dog_park", "forest_edge", 0.0, false, false, false, false, false, "汪汪公园与东港")
 
-	# 7. Stage 1: 中央渔港初心商街 (x in 7..22, y in 10..bay_north-1)
-	if x >= 13 and x <= 16 and y >= 13 and y <= 16:
+	# 7. Stage 1: 中央渔港初心商街 (x: 11..34, y: 16..bay_north-1)
+	# 6×6 中央喷泉广场
+	if x >= 20 and x <= 25 and y >= 20 and y <= 25:
 		return _make_info(1, "cat_main_street", "plaza", 0.0, false, true, false, false, false, "渔港初心商街")
-	if x == 14 or x == 15 or y == 14 or y == 15:
+	# 十字主干道
+	if x == 22 or x == 23 or y == 22 or y == 23:
 		return _make_info(1, "cat_main_street", "road", 0.0, false, true, false, false, false, "渔港初心商街")
-	if y == bay_north - 1 and x >= 8 and x <= 21:
-		return _make_info(1, "cat_main_street", "pier_walk", 0.0, false, true, false, false, false, "渔港初心商街")
-	if x >= 19 and y >= 17:
+	# 商街外环林荫散步路网（连通北坡四石阶、东西双桥与滨海栈道，猫猫活动空间极其宽敞）
+	if y == 17:
+		return _make_info(1, "cat_main_street", "road", 0.0, false, true, false, false, false, "渔港初心商街")
+	if x == 14 and y >= 16 and y < bay_north:
+		return _make_info(1, "cat_main_street", "road", 0.0, false, true, false, false, false, "渔港初心商街")
+	if x == 31 and y >= 16 and y <= 28:
+		return _make_info(1, "cat_main_street", "road", 0.0, false, true, false, false, false, "渔港初心商街")
+	if y == 28 and x >= 14 and x <= 31:
+		return _make_info(1, "cat_main_street", "road", 0.0, false, true, false, false, false, "渔港初心商街")
+	# 滨海木栈道（随月牙湾岸线自然转折，带 L 形转角衔接保证 100% 四向连通；西段一阶开放，东港船埠段随三阶解锁）
+	if x >= 12 and x <= 33:
+		var left_bn: int = get_bay_north(maxi(12, x - 1))
+		var right_bn: int = get_bay_north(mini(33, x + 1))
+		var walk_top: int = mini(bay_north, mini(left_bn, right_bn)) - 1
+		if y >= walk_top and y <= bay_north - 1:
+			if x >= 30:
+				return _make_info(3, "dog_park", "pier_walk", 0.0, false, true, false, false, false, "汪汪公园与东港")
+			return _make_info(1, "cat_main_street", "pier_walk", 0.0, false, true, false, false, false, "渔港初心商街")
+	# 东渔港货栈区（三阶解锁）
+	if x >= 30 and y >= 29:
 		return _make_info(3, "dog_park", "grass", 0.0, true, false, false, false, false, "汪汪公园与东港")
 	return _make_info(1, "cat_main_street", "grass", 0.0, true, false, false, false, false, "渔港初心商街")
 

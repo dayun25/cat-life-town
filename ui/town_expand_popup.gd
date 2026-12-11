@@ -2,7 +2,7 @@ class_name TownExpandPopup
 extends Control
 
 ## 小镇六阶版图规划总览弹窗（竖屏 9:16 1080×1920 暖绘本风格）
-## 展示 32×32 大世界六大渐进解锁区域（平地 / +1层石砌梯田 / 跨溪双邻区 / 跨海半岛 / +2层樱花山巅）、
+## 展示 48×48 宽敞大世界六大渐进解锁区域（平地 / +1层石砌梯田 / 跨溪双邻区 / 跨海半岛 / +2层樱花山巅）、
 ## 固定地形锚点增益、镇长等级与小鱼干解锁条件，并支持一键解锁与实时资金刷新。
 
 signal expand_confirmed(next_size: int, cost: int)
@@ -20,7 +20,7 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"cost": 0,
 		"biome_badge": "平地 · 海湾主街",
 		"anchor_perk": "锚点：钓鱼码头(鲜味+15%) + 鱼形喷泉广场(人气+12%)",
-		"sandbox_desc": "月牙渔港湾与中央石板广场，约 76 格核心商区自由沙盒",
+		"sandbox_desc": "6×6 喷泉广场、外环林荫步道与月牙渔港湾，190+ 格宽敞核心商区",
 		"badge_bg": Color("#E2F3E8"),
 		"badge_border": Color("#4A8F67"),
 		"badge_text": Color("#2E6B47"),
@@ -33,7 +33,7 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"cost": 250,
 		"biome_badge": "+1层石砌高台",
 		"anchor_perk": "锚点：山坡风车水塔 +20%（周边田园菜园与民宅效率提升）",
-		"sandbox_desc": "石砌挡土墙与 4 处石阶俯瞰海湾，约 66 格暖阳田园高台",
+		"sandbox_desc": "石砌挡土墙、4 处石阶与环山风车观景道，150+ 格暖阳田园高台",
 		"badge_bg": Color("#FFF0CE"),
 		"badge_border": Color("#C9892C"),
 		"badge_text": Color("#8A5810"),
@@ -46,7 +46,7 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"cost": 350,
 		"biome_badge": "跨东溪原木桥",
 		"anchor_perk": "锚点：海港补给船埠 + 汪汪飞盘广场 +20%（周边店铺人气）",
-		"sandbox_desc": "迎柯基/柴犬串门、解锁大骨头烧烤摊与 95+ 格阳光草坡",
+		"sandbox_desc": "双木桥迎柯基/柴犬、解锁大骨头烧烤摊与 230+ 格环园阳光草坡",
 		"badge_bg": Color("#FDE7D2"),
 		"badge_border": Color("#C9653B"),
 		"badge_text": Color("#8E3F1D"),
@@ -59,7 +59,7 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"cost": 500,
 		"biome_badge": "跨西溪朱红竹桥",
 		"anchor_perk": "锚点：天然露天热泉眼 +25%（周边温泉/洗护/按摩馆加成）",
-		"sandbox_desc": "迎柚子水豚入住、解锁暖汤柚子温泉屋与 76+ 格青苔竹林",
+		"sandbox_desc": "朱红双竹桥迎柚子水豚、解锁柚子温泉屋与 190+ 格幽静竹林谷",
 		"badge_bg": Color("#DFEFE5"),
 		"badge_border": Color("#3F7F5E"),
 		"badge_text": Color("#275940"),
@@ -72,7 +72,7 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"cost": 850,
 		"biome_badge": "跨海石拱桥半岛",
 		"anchor_perk": "锚点：暖光海滨灯塔 夜市+20% + 鱼干节舞台（全城节庆/VIP加成）",
-		"sandbox_desc": "85+ 格三面环海观景半岛，打造海景美食露台与度假街区",
+		"sandbox_desc": "210+ 格三面环海观景半岛与滨海长廊，打造海景美食露台街区",
 		"badge_bg": Color("#E2EEF8"),
 		"badge_border": Color("#46759E"),
 		"badge_text": Color("#295073"),
@@ -85,7 +85,7 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"cost": 1400,
 		"biome_badge": "+2层鸟居山巅",
 		"anchor_perk": "锚点：招财猫樱花神社 全城+15%（山巅常年微风落樱祈福）",
-		"sandbox_desc": "双层石墙与朱红鸟居石阶，56+ 格云端落樱旗舰名店圣境",
+		"sandbox_desc": "双层石墙、朱红鸟居长阶与云端长廊，120+ 格落樱旗舰名店圣境",
 		"badge_bg": Color("#FDE6EE"),
 		"badge_border": Color("#BD5C7D"),
 		"badge_text": Color("#8A3453"),
@@ -499,7 +499,7 @@ func _refresh_view() -> void:
 	_progress_bar.value = float(unlocked_count)
 
 	if unlocked_count >= STAGE_DEFS.size():
-		_footer_hint_label.text = "✨ 恭喜镇长！32×32 六大区域版图已全面开放，尽情装点海滨萌宠大世界吧！"
+		_footer_hint_label.text = "✨ 恭喜镇长！48×48 六大区域版图已全面开放，尽情装点海滨萌宠大世界吧！"
 	else:
 		_footer_hint_label.text = "提示：也可直接点击地图桥头/石阶入口处的木质路标解锁对应区域~"
 

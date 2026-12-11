@@ -4,10 +4,10 @@ extends Camera2D
 
 signal world_tapped(world_pos: Vector2)
 
-const BASE_MAP_SIZE: int = 32
-const BASE_BOUNDS_RECT := Rect2(-2150.0, -80.0, 4300.0, 2230.0)
+const BASE_MAP_SIZE: int = 48
+const BASE_BOUNDS_RECT := Rect2(-3250.0, -140.0, 6500.0, 3360.0)
 
-@export var min_zoom: float = 0.34
+@export var min_zoom: float = 0.28
 @export var max_zoom: float = 1.65
 @export var drag_threshold_px: float = 18.0
 @export var bounds_rect: Rect2 = BASE_BOUNDS_RECT
@@ -192,7 +192,7 @@ func set_target_zoom_immediate(val: float) -> void:
 
 
 func update_bounds_for_map_size(map_size: int) -> void:
-	var clamped_size: int = clampi(map_size, BASE_MAP_SIZE, 48)
+	var clamped_size: int = clampi(map_size, BASE_MAP_SIZE, 64)
 	var extra_tiles: float = float(clamped_size - BASE_MAP_SIZE)
 	var half_w_expand: float = extra_tiles * IsoGrid.HALF_W
 	var h_expand: float = extra_tiles * IsoGrid.TILE_H

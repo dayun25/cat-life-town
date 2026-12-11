@@ -38,7 +38,7 @@ func save_game() -> bool:
 		"shop_levels": GameManager.shop_levels.duplicate(),
 		"unlocked_districts": GameManager.unlocked_districts.duplicate(),
 		"map_size": TownMapLayout.WORLD_SIZE,
-		"map_layout_version": 3,
+		"map_layout_version": 4,
 		"time_weather": TimeWeatherManager.to_dict() if TimeWeatherManager != null else {},
 		"quests": QuestManager.to_dict() if QuestManager != null else {},
 		"recipes": RecipeManager.to_dict() if RecipeManager != null else {},
