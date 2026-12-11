@@ -18,7 +18,7 @@ static func get_all_buildings() -> Dictionary:
 	var result: Dictionary = {}
 	result["producer_pier"] = _make_building(
 		"producer_pier", "钓鱼码头", "producer", Vector2i(2, 2), 0,
-		0.0, 2.0, Color("#C9976B"), Color("#7EC8E3"), ""
+		0.0, 2.0, Color("#C9976B"), Color("#7EC8E3"), "res://minigames/fishing_pier/fishing_pier.tscn"
 	)
 	result["shop_cat_meal"] = _make_building(
 		"shop_cat_meal", "鲜食猫饭馆", "shop", Vector2i(2, 2), 100,
