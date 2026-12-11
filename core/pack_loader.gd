@@ -8,6 +8,7 @@ signal pack_registered(pack_id: String)
 const PACKS_ROOT: String = "res://packs"
 const KNOWN_MANIFEST_PATHS: Array[String] = [
 	"res://packs/pack_dogs/dog_pack_manifest.gd",
+	"res://packs/pack_capybara/capybara_pack_manifest.gd",
 ]
 
 var _manifests_by_district: Dictionary = {} # district_id -> RefCounted manifest
@@ -109,11 +110,17 @@ func register_pack_for_district(district_id: String) -> bool:
 	if manifest.has_method("get_chat_lines"):
 		var chat_dict: Dictionary = manifest.call("get_chat_lines")
 		for group_key in chat_dict.keys():
+			var key_str: String = str(group_key)
 			var lines_raw: Array = chat_dict[group_key]
 			var typed_lines: Array[String] = []
+			if _group_chat_lines.has(key_str):
+				for existing_line in _group_chat_lines[key_str]:
+					typed_lines.append(str(existing_line))
 			for line in lines_raw:
-				typed_lines.append(str(line))
-			_group_chat_lines[str(group_key)] = typed_lines
+				var line_str: String = str(line)
+				if not typed_lines.has(line_str):
+					typed_lines.append(line_str)
+			_group_chat_lines[key_str] = typed_lines
 
 	_registered_packs[pack_id] = true
 	pack_registered.emit(pack_id)
@@ -122,6 +129,10 @@ func register_pack_for_district(district_id: String) -> bool:
 
 func unlock_dog_park() -> bool:
 	return unlock_district("dog_park")
+
+
+func unlock_capybara_onsen() -> bool:
+	return unlock_district("capybara_onsen")
 
 
 func unlock_district(district_id: String) -> bool:
@@ -177,8 +188,23 @@ func get_district_display_name(district_id: String) -> String:
 	return district_id
 
 
+func get_all_district_ids() -> Array[String]:
+	var out: Array[String] = []
+	for d_key in _manifests_by_district.keys():
+		out.append(str(d_key))
+	return out
+
+
+func get_all_pack_ids() -> Array[String]:
+	var out: Array[String] = []
+	for p_key in _manifests_by_pack.keys():
+		out.append(str(p_key))
+	return out
+
+
 func get_unlocked_pack_buildings() -> Array[BuildingData]:
 	var out: Array[BuildingData] = []
+	var seen: Dictionary = {}
 	for pack_id in _registered_packs.keys():
 		if not _registered_packs[pack_id]:
 			continue
@@ -186,8 +212,14 @@ func get_unlocked_pack_buildings() -> Array[BuildingData]:
 		if manifest != null and manifest.has_method("get_buildings"):
 			var b_dict: Dictionary = manifest.call("get_buildings")
 			for bid in b_dict.keys():
-				var b_data := b_dict[bid] as BuildingData
+				var bid_str: String = str(bid)
+				if seen.has(bid_str):
+					continue
+				var b_data: BuildingData = GameManager.building_catalog.get(bid_str) as BuildingData
+				if b_data == null:
+					b_data = b_dict[bid] as BuildingData
 				if b_data != null:
+					seen[bid_str] = true
 					out.append(b_data)
 	return out
 
