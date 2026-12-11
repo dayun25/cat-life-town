@@ -1,0 +1,160 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://minigames/grooming_shop/grooming_shop.gd" id="1_shop"]
+[ext_resource type="Script" path="res://minigames/grooming_shop/grooming_stage.gd" id="2_stage"]
+
+[node name="GroomingShop" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_shop")
+
+[node name="Bg" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.92, 0.97, 0.96, 1)
+
+[node name="RootVBox" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = 16.0
+offset_right = -24.0
+offset_bottom = -16.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_constants/separation = 12
+
+[node name="TopBar" type="HBoxContainer" parent="RootVBox"]
+custom_minimum_size = Vector2(0, 54)
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="BackBtn" type="Button" parent="RootVBox/TopBar"]
+custom_minimum_size = Vector2(140, 48)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "← 回小镇"
+
+[node name="StatusLabel" type="Label" parent="RootVBox/TopBar"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
+theme_override_font_sizes/font_size = 24
+text = "蓬松洗护屋"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="MeterRow" type="HBoxContainer" parent="RootVBox"]
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+theme_override_constants/separation = 20
+
+[node name="CleanLabel" type="Label" parent="RootVBox/MeterRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
+theme_override_font_sizes/font_size = 19
+text = "清洁度:"
+
+[node name="CleanBar" type="ProgressBar" parent="RootVBox/MeterRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="FluffLabel" type="Label" parent="RootVBox/MeterRow"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
+theme_override_font_sizes/font_size = 19
+text = "蓬松度:"
+
+[node name="FluffBar" type="ProgressBar" parent="RootVBox/MeterRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="StagePanel" type="Panel" parent="RootVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+
+[node name="GroomingStage" type="Control" parent="RootVBox/StagePanel"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("2_stage")
+
+[node name="TipLabel" type="Label" parent="RootVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
+theme_override_font_sizes/font_size = 21
+text = "拖动花洒打湿小猫~"
+horizontal_alignment = 1
+
+[node name="BottomStack" type="PanelContainer" parent="RootVBox"]
+custom_minimum_size = Vector2(0, 74)
+layout_mode = 2
+
+[node name="StepRow" type="HBoxContainer" parent="RootVBox/BottomStack"]
+layout_mode = 2
+theme_override_constants/separation = 24
+alignment = 1
+
+[node name="S1" type="Label" parent="RootVBox/BottomStack/StepRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 21
+text = "1. 花洒打湿"
+
+[node name="S2" type="Label" parent="RootVBox/BottomStack/StepRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 21
+text = "→  2. 揉搓泡泡"
+
+[node name="S3" type="Label" parent="RootVBox/BottomStack/StepRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 21
+text = "→  3. 冲净泥点"
+
+[node name="S4" type="Label" parent="RootVBox/BottomStack/StepRow"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 21
+text = "→  4. 吹成毛球"
+
+[node name="AccessoryRow" type="HBoxContainer" parent="RootVBox/BottomStack"]
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 20
+alignment = 1
+
+[node name="BowBtn" type="Button" parent="RootVBox/BottomStack/AccessoryRow"]
+custom_minimum_size = Vector2(220, 56)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "戴上 红领结"
+
+[node name="BellBtn" type="Button" parent="RootVBox/BottomStack/AccessoryRow"]
+custom_minimum_size = Vector2(220, 56)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "戴上 金铃铛"
+
+[node name="FlowerBtn" type="Button" parent="RootVBox/BottomStack/AccessoryRow"]
+custom_minimum_size = Vector2(220, 56)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "戴上 小花瓣"
+
+[node name="AdoptBtn" type="Button" parent="RootVBox/BottomStack"]
+visible = false
+custom_minimum_size = Vector2(0, 58)
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "欢迎入住猫咪小镇!(+80小鱼干 & 新居民上街)"
