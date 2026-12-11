@@ -9,9 +9,9 @@ const STRAY_CAT_SCRIPT := preload("res://world/stray_cat_agent.gd")
 const ROSTER_PANEL_SCRIPT := preload("res://ui/resident_roster_panel.gd")
 const OFFLINE_POPUP_SCRIPT := preload("res://ui/offline_earnings_popup.gd")
 
-const MAX_STRAY_CATS: int = 2
-const STRAY_INITIAL_DELAY: float = 3.0
-const STRAY_RESPAWN_DELAY: float = 35.0
+const MAX_STRAY_CATS: int = 1
+const STRAY_INITIAL_DELAY: float = 25.0
+const STRAY_RESPAWN_DELAY: float = 150.0
 const CORE_BUILDING_IDS: Array[String] = [
 	"producer_pier",
 	"shop_cat_meal",
@@ -218,20 +218,32 @@ func _spawn_ambient_props() -> void:
 	_broken_bridge_prop.setup("prop_broken_bridge", bridge_world, 0.42, 22.0, 40.0, false)
 	_ysort_objects.add_child(_broken_bridge_prop)
 
-	# 3. 周边草坪绘本小树与花丛（放在外圈避免占用中心可建造空地）
+	# 3. 周边草坪 + 城镇外围田园树林（外圈远景完全不占用 14×14 可建造空地！）
 	var tree_cells: Array[Vector2i] = [
+		# 主城边缘点缀
 		Vector2i(0, 1), Vector2i(2, 1), Vector2i(11, 1), Vector2i(12, 3),
 		Vector2i(0, 10), Vector2i(12, 10), Vector2i(1, 5), Vector2i(12, 8),
+		# 北侧与西北侧田园树林（填满上方视野）
+		Vector2i(-2, 1), Vector2i(-3, 4), Vector2i(-2, 8), Vector2i(-4, 10),
+		Vector2i(1, -2), Vector2i(4, -2), Vector2i(9, -2), Vector2i(12, -1),
+		Vector2i(3, -4), Vector2i(8, -4), Vector2i(0, -3),
+		# 东侧汪汪公园区远景树林
+		Vector2i(15, 2), Vector2i(16, 4), Vector2i(15, 9), Vector2i(17, 7),
+		# 南侧运河对岸绿荫与远岸景观（填满下方视野）
+		Vector2i(1, 15), Vector2i(4, 16), Vector2i(7, 15), Vector2i(10, 16),
+		Vector2i(13, 15), Vector2i(-2, 15), Vector2i(5, 18), Vector2i(9, 18),
 	]
 	for tc in tree_cells:
 		if not _occupied_cells.has(tc):
 			var tree: Node2D = PROP_SCRIPT.new()
-			tree.setup("prop_tree_bush", IsoGrid.grid_to_world(tc), 0.36, 16.0, 32.0, true)
+			var sc := 0.36 if _ground.is_inside_map(tc) else 0.40
+			tree.setup("prop_tree_bush", IsoGrid.grid_to_world(tc), sc, 16.0, 32.0, true)
 			_ysort_objects.add_child(tree)
 
-	# 4. 沿街复古暖光街灯
+	# 4. 沿街与乡间入口复古暖光街灯
 	var lamp_cells: Array[Vector2i] = [
 		Vector2i(3, 5), Vector2i(10, 5), Vector2i(5, 10), Vector2i(9, 8),
+		Vector2i(5, -1), Vector2i(8, -1), Vector2i(-1, 5), Vector2i(15, 5),
 	]
 	for lc in lamp_cells:
 		if not _occupied_cells.has(lc):
@@ -239,8 +251,11 @@ func _spawn_ambient_props() -> void:
 			lamp.setup("prop_street_lamp", IsoGrid.grid_to_world(lc), 0.30, 14.0, 18.0, true)
 			_ysort_objects.add_child(lamp)
 
-	# 5. 街角暖木长椅与纸箱
-	var bench_cells: Array[Vector2i] = [Vector2i(8, 10), Vector2i(3, 8)]
+	# 5. 街角与运河对岸暖木长椅与纸箱
+	var bench_cells: Array[Vector2i] = [
+		Vector2i(8, 10), Vector2i(3, 8),
+		Vector2i(3, 15), Vector2i(11, 15), Vector2i(16, 8),
+	]
 	for bc in bench_cells:
 		if not _occupied_cells.has(bc):
 			var bench: Node2D = PROP_SCRIPT.new()
