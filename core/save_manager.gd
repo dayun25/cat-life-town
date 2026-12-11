@@ -1,0 +1,93 @@
+extends Node
+
+## 本地 JSON 存档管理器（兼容 Android / iOS / 桌面，保存在 user://save_v1.json）
+
+const SAVE_PATH: String = "user://save_v1.json"
+const SAVE_VERSION: int = 1
+
+
+func has_save() -> bool:
+	return FileAccess.file_exists(SAVE_PATH)
+
+
+func save_game() -> bool:
+	var resident_ids: Array[String] = []
+	for s in ResidentManager.residents:
+		resident_ids.append(s.species_id)
+
+	var buildings_data: Array[Dictionary] = []
+	for entry in GameManager.placed_buildings:
+		var cell: Vector2i = entry["cell"]
+		buildings_data.append({
+			"building_id": entry["building_id"],
+			"x": cell.x,
+			"y": cell.y,
+			"level": entry.get("level", 1),
+		})
+
+	var payload := {
+		"version": SAVE_VERSION,
+		"coins": EconomyManager.coins,
+		"fish": EconomyManager.fish,
+		"fame": EconomyManager.fame,
+		"residents": resident_ids,
+		"buildings": buildings_data,
+		"shop_levels": GameManager.shop_levels.duplicate(),
+		"unlocked_districts": GameManager.unlocked_districts.duplicate(),
+	}
+
+	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file == null:
+		push_warning("SaveManager: 无法写入存档 %s" % SAVE_PATH)
+		return false
+	file.store_string(JSON.stringify(payload, "\t"))
+	file.close()
+	return true
+
+
+func load_game() -> Dictionary:
+	if not has_save():
+		return {}
+	var file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if file == null:
+		return {}
+	var text := file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {}
+	return parsed as Dictionary
+
+
+func apply_loaded_data(data: Dictionary) -> bool:
+	if data.is_empty():
+		return false
+	EconomyManager.coins = int(data.get("coins", 300))
+	EconomyManager.fish = int(data.get("fish", 12))
+	EconomyManager.fame = int(data.get("fame", 10))
+	EconomyManager.resources_changed.emit(EconomyManager.coins, EconomyManager.fish, EconomyManager.fame)
+
+	var saved_residents: Array = data.get("residents", [])
+	if not saved_residents.is_empty():
+		ResidentManager.residents.clear()
+		for sid in saved_residents:
+			var key := str(sid)
+			if ResidentManager.species_catalog.has(key):
+				ResidentManager.residents.append(ResidentManager.species_catalog[key])
+
+	var saved_levels: Dictionary = data.get("shop_levels", {})
+	GameManager.shop_levels.clear()
+	for bid in saved_levels.keys():
+		GameManager.shop_levels[str(bid)] = int(saved_levels[bid])
+
+	var saved_districts: Array = data.get("unlocked_districts", ["cat_main_street"])
+	GameManager.unlocked_districts.clear()
+	for d in saved_districts:
+		GameManager.unlocked_districts.append(str(d))
+
+	return true
+
+
+func reset_save() -> void:
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_PATH))

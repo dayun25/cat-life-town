@@ -28,4 +28,5 @@ func finish_minigame(result: MiniGameResult) -> void:
 				GameManager.show_toast("救助成功！新居民「%s」入住猫咪小镇啦！" % new_cat.display_name)
 		if result.fever_duration_sec > 0.0:
 			GameManager.activate_fever(result.building_id, result.fever_duration_sec)
+		SaveManager.save_game()
 	minigame_completed.emit(result)

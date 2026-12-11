@@ -22,7 +22,7 @@ static func get_all_buildings() -> Dictionary:
 	)
 	result["shop_cat_meal"] = _make_building(
 		"shop_cat_meal", "鲜食猫饭馆", "shop", Vector2i(2, 2), 100,
-		12.0, 0.0, Color("#F3DFC1"), Color("#D97A54"), "res://minigames/common/shop_stub_minigame.tscn"
+		12.0, 0.0, Color("#F3DFC1"), Color("#D97A54"), "res://minigames/cat_meal_shop/cat_meal_shop.tscn"
 	)
 	result["shop_grooming"] = _make_building(
 		"shop_grooming", "蓬松洗护屋", "shop", Vector2i(2, 2), 150,
@@ -30,7 +30,7 @@ static func get_all_buildings() -> Dictionary:
 	)
 	result["shop_grilled_fish"] = _make_building(
 		"shop_grilled_fish", "炙烤小鱼干摊", "shop", Vector2i(2, 2), 200,
-		15.0, 0.0, Color("#F6DEC6"), Color("#E06D53"), "res://minigames/common/shop_stub_minigame.tscn"
+		15.0, 0.0, Color("#F6DEC6"), Color("#E06D53"), "res://minigames/grilled_fish_stall/grilled_fish_stall.tscn"
 	)
 	result["decor_cat_tree"] = _make_building(
 		"decor_cat_tree", "猫爬架广场", "decor", Vector2i(1, 1), 80,

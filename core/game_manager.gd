@@ -1,11 +1,13 @@
 extends Node
 
 signal building_registered(instance: Dictionary)
+signal shop_level_changed(building_id: String, new_level: int)
 signal fever_updated(building_id: String, remaining_sec: float)
 signal toast_requested(message: String)
 
 var building_catalog: Dictionary = {}
 var placed_buildings: Array[Dictionary] = []
+var shop_levels: Dictionary = {} # building_id -> level (1..4)
 var unlocked_districts: Array[String] = ["cat_main_street"]
 var fever_timers: Dictionary = {} # building_id -> remaining seconds
 
@@ -33,14 +35,45 @@ func _process(delta: float) -> void:
 
 
 func register_building(building_id: String, grid_cell: Vector2i, level: int = 1) -> Dictionary:
+	var lv := maxi(level, get_shop_level(building_id))
+	shop_levels[building_id] = lv
 	var entry := {
 		"building_id": building_id,
 		"cell": grid_cell,
-		"level": level,
+		"level": lv,
 	}
 	placed_buildings.append(entry)
 	building_registered.emit(entry)
 	return entry
+
+
+func get_shop_level(building_id: String) -> int:
+	return int(shop_levels.get(building_id, 1))
+
+
+func get_upgrade_cost(building_id: String) -> int:
+	var lv := get_shop_level(building_id)
+	match lv:
+		1: return 300
+		2: return 800
+		3: return 1800
+		_: return -1
+
+
+func upgrade_shop(building_id: String) -> bool:
+	var cost := get_upgrade_cost(building_id)
+	if cost < 0:
+		return false
+	if not EconomyManager.spend_coins(cost):
+		return false
+	var next_lv := get_shop_level(building_id) + 1
+	shop_levels[building_id] = next_lv
+	for entry in placed_buildings:
+		if entry["building_id"] == building_id:
+			entry["level"] = next_lv
+	shop_level_changed.emit(building_id, next_lv)
+	SaveManager.save_game()
+	return true
 
 
 func activate_fever(building_id: String, duration_sec: float) -> void:

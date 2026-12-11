@@ -32,6 +32,13 @@ func set_fever(active: bool) -> void:
 		_badge.visible = active
 
 
+func set_level(new_level: int) -> void:
+	level = new_level
+	if _label and data:
+		_label.text = "%s Lv.%d" % [data.display_name, level]
+	play_tap_bounce()
+
+
 func play_tap_bounce() -> void:
 	if _bounce_tween and _bounce_tween.is_running():
 		_bounce_tween.kill()

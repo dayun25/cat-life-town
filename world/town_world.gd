@@ -29,16 +29,27 @@ func _ready() -> void:
 	# 聚焦到小镇中央
 	_camera.position = IsoGrid.grid_to_world(Vector2i(6, 6))
 
-	# 预置开场 2 栋初始建筑（钓鱼码头 + 第 1 家鲜食猫饭馆），打开即有画面
-	_place_building_internal("producer_pier", Vector2i(3, 12), true)
-	_place_building_internal("shop_cat_meal", Vector2i(4, 4), true)
+	# 优先读取本地存档，否则初始化开场 2 栋建筑
+	var loaded := SaveManager.load_game()
+	if SaveManager.apply_loaded_data(loaded) and not loaded.get("buildings", []).is_empty():
+		for b_entry in loaded["buildings"]:
+			var bid: String = str(b_entry.get("building_id", ""))
+			if GameManager.building_catalog.has(bid):
+				var cell := Vector2i(int(b_entry.get("x", 4)), int(b_entry.get("y", 4)))
+				var lv := int(b_entry.get("level", GameManager.get_shop_level(bid)))
+				_place_building_internal(bid, cell, true, lv)
+		GameManager.show_toast("欢迎回到猫咪生活小镇！已自动读取上次存档~")
+	else:
+		_place_building_internal("producer_pier", Vector2i(3, 12), true, 1)
+		_place_building_internal("shop_cat_meal", Vector2i(4, 4), true, 1)
+		SaveManager.save_game()
+		GameManager.show_toast("欢迎来到猫咪生活小镇！点击店铺进店玩，或点下方建造新店~")
 
-	# 生成初始常驻小猫
+	# 生成常驻小猫
 	for species in ResidentManager.residents:
 		_spawn_cat_agent(species)
 
 	_refresh_resource_hud(EconomyManager.coins, EconomyManager.fish, EconomyManager.fame)
-	GameManager.show_toast("欢迎来到猫咪生活小镇！点击店铺进店玩，或点下方建造新店~")
 
 
 func _process(delta: float) -> void:
@@ -94,6 +105,7 @@ func _connect_signals() -> void:
 	ResidentManager.resident_added.connect(_on_resident_added)
 	GameManager.toast_requested.connect(_show_toast)
 	GameManager.fever_updated.connect(_on_fever_updated)
+	GameManager.shop_level_changed.connect(_on_shop_level_changed)
 	MiniGameBridge.minigame_requested.connect(_on_minigame_requested)
 
 
@@ -107,8 +119,9 @@ func _on_world_tapped(world_pos: Vector2) -> void:
 		if not EconomyManager.spend_coins(b_data.build_cost):
 			GameManager.show_toast("小鱼干不足！点进已有店铺赚一点吧~")
 			return
-		_place_building_internal(_pending_build_id, cell, false)
+		_place_building_internal(_pending_build_id, cell, false, GameManager.get_shop_level(_pending_build_id))
 		EconomyManager.add_fame(15)
+		SaveManager.save_game()
 		GameManager.show_toast("建成了「%s」！" % b_data.display_name)
 		_cancel_build_mode()
 		return
@@ -124,6 +137,7 @@ func _interact_with_building(b_node: Node2D) -> void:
 	var b_data: BuildingData = b_node.data
 	if b_data.building_id == "producer_pier":
 		EconomyManager.add_fish(3)
+		SaveManager.save_game()
 		GameManager.show_toast("从钓鱼码头收获 +3 条新鲜鱼！")
 		return
 	if b_data.minigame_scene_path != "":
@@ -150,17 +164,17 @@ func _on_minigame_requested(ctx: MiniGameContext) -> void:
 		inst.start_with_context(ctx)
 
 
-func _place_building_internal(building_id: String, origin_cell: Vector2i, is_free_init: bool) -> void:
+func _place_building_internal(building_id: String, origin_cell: Vector2i, is_free_init: bool, b_level: int = 1) -> void:
 	var b_data: BuildingData = GameManager.building_catalog[building_id]
 	var b_node: Node2D = BUILDING_SCRIPT.new()
-	b_node.setup(b_data, origin_cell, 1)
+	b_node.setup(b_data, origin_cell, b_level)
 	_ysort_objects.add_child(b_node)
 	for c in b_node.get_occupied_cells():
 		_occupied_cells[c] = b_node
 	if not _building_nodes.has(building_id):
 		_building_nodes[building_id] = []
 	_building_nodes[building_id].append(b_node)
-	GameManager.register_building(building_id, origin_cell, 1)
+	GameManager.register_building(building_id, origin_cell, b_level)
 	if not is_free_init:
 		b_node.play_tap_bounce()
 
@@ -204,6 +218,18 @@ func _on_fever_updated(building_id: String, remaining_sec: float) -> void:
 		return
 	for b_node in _building_nodes[building_id]:
 		b_node.set_fever(remaining_sec > 0.0)
+
+
+func _on_shop_level_changed(building_id: String, new_level: int) -> void:
+	if not _building_nodes.has(building_id):
+		return
+	for b_node in _building_nodes[building_id]:
+		b_node.set_level(new_level)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		SaveManager.save_game()
 
 
 func _cancel_build_mode() -> void:
