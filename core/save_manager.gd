@@ -3,7 +3,7 @@ extends Node
 ## 本地 JSON 存档管理器（兼容 Android / iOS / 桌面，保存在 user://save_v1.json）
 
 const SAVE_PATH: String = "user://save_v1.json"
-const SAVE_VERSION: int = 1
+const SAVE_VERSION: int = 2
 
 
 func has_save() -> bool:
@@ -30,6 +30,7 @@ func save_game() -> bool:
 		"coins": EconomyManager.coins,
 		"fish": EconomyManager.fish,
 		"fame": EconomyManager.fame,
+		"inventory": InventoryManager.to_dict(),
 		"residents": resident_ids,
 		"shop_assignments": ResidentManager.shop_assignments.duplicate(),
 		"buildings": buildings_data,
@@ -68,6 +69,10 @@ func apply_loaded_data(data: Dictionary) -> bool:
 	EconomyManager.fish = int(data.get("fish", 12))
 	EconomyManager.fame = int(data.get("fame", 10))
 	EconomyManager.resources_changed.emit(EconomyManager.coins, EconomyManager.fish, EconomyManager.fame)
+
+	var raw_inventory: Variant = data.get("inventory", {})
+	var inv_dict: Dictionary = raw_inventory as Dictionary if typeof(raw_inventory) == TYPE_DICTIONARY else {}
+	InventoryManager.apply_dict(inv_dict)
 
 	var saved_residents: Array = data.get("residents", [])
 	if not saved_residents.is_empty():

@@ -14,6 +14,8 @@ const SPRITE_TUNING: Dictionary = {
 	"shop_grilled_fish": {"scale": 0.60, "offset_y": 6.0, "label_y": -255.0},
 	"shop_dog_bbq": {"scale": 0.58, "offset_y": 8.0, "label_y": -248.0},
 	"producer_pier": {"scale": 0.62, "offset_y": 14.0, "label_y": -210.0},
+	"producer_garden": {"scale": 0.60, "offset_y": 10.0, "label_y": -220.0},
+	"producer_supply_dock": {"scale": 0.60, "offset_y": 10.0, "label_y": -242.0},
 	"decor_cat_tree": {"scale": 0.42, "offset_y": 4.0, "label_y": -180.0},
 }
 
@@ -26,6 +28,8 @@ var _sprite: Sprite2D
 var _has_texture: bool = false
 var _label: Label
 var _badge: Label
+var _shortage_badge: Label
+var _shortage_text: String = ""
 var _bounce_tween: Tween
 
 
@@ -89,6 +93,25 @@ func set_fever(active: bool) -> void:
 	is_fever = active
 	if _badge:
 		_badge.visible = active
+	_refresh_shortage_badge_layout()
+
+
+func set_shortage_text(text: String) -> void:
+	_shortage_text = text.strip_edges()
+	if _shortage_badge == null:
+		return
+	_shortage_badge.text = _shortage_text
+	_shortage_badge.visible = not _shortage_text.is_empty()
+	_refresh_shortage_badge_layout()
+
+
+func _refresh_shortage_badge_layout() -> void:
+	if _shortage_badge == null:
+		return
+	var tune: Dictionary = SPRITE_TUNING.get(data.building_id, {}) if data else {}
+	var label_y: float = float(tune.get("label_y", -240.0)) if _has_texture else -145.0
+	var offset_above: float = 62.0 if is_fever else 36.0
+	_shortage_badge.position = Vector2(-84.0, label_y - offset_above)
 
 
 func set_level(new_level: int) -> void:
@@ -144,6 +167,20 @@ func _build_labels() -> void:
 		_badge.add_theme_font_size_override("font_size", 16)
 		add_child(_badge)
 	_badge.position = Vector2(-80, label_y - 26.0)
+
+	if _shortage_badge == null:
+		_shortage_badge = Label.new()
+		_shortage_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_shortage_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_shortage_badge.custom_minimum_size = Vector2(168.0, 30.0)
+		_shortage_badge.add_theme_color_override("font_color", StorybookUI.COL_CREAM)
+		_shortage_badge.add_theme_font_size_override("font_size", 16)
+		var pill_sb := StorybookUI.make_panel_box(Color("#DF6B6B", 0.96), StorybookUI.COL_INK, 2, 14, 10.0, 3.0, 2)
+		_shortage_badge.add_theme_stylebox_override("normal", pill_sb)
+		add_child(_shortage_badge)
+	_shortage_badge.text = _shortage_text
+	_shortage_badge.visible = not _shortage_text.is_empty()
+	_refresh_shortage_badge_layout()
 
 
 func _draw() -> void:
