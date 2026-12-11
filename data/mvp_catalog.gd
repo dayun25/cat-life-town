@@ -20,6 +20,14 @@ static func get_all_buildings() -> Dictionary:
 		"producer_pier", "钓鱼码头", "producer", Vector2i(2, 2), 0,
 		0.0, 2.0, Color("#C9976B"), Color("#7EC8E3"), "res://minigames/fishing_pier/fishing_pier.tscn"
 	)
+	result["producer_garden"] = _make_building(
+		"producer_garden", "暖阳小菜园", "producer", Vector2i(2, 2), 180,
+		0.0, 0.0, Color("#D8C19A"), Color("#8AC68D"), ""
+	)
+	result["producer_supply_dock"] = _make_building(
+		"producer_supply_dock", "海港补给站", "producer", Vector2i(2, 2), 240,
+		0.0, 0.0, Color("#C9976B"), Color("#7EC8E3"), ""
+	)
 	result["shop_cat_meal"] = _make_building(
 		"shop_cat_meal", "鲜食猫饭馆", "shop", Vector2i(2, 2), 100,
 		12.0, 0.0, Color("#F3DFC1"), Color("#D97A54"), "res://minigames/cat_meal_shop/cat_meal_shop.tscn"
