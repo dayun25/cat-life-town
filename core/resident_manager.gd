@@ -21,6 +21,7 @@ const FEED_WORK_EXP_BASE: int = 20
 const FEED_BOND_EXP_BASE: int = 16
 const LUCKY_ROLL_CHANCE: float = 0.15
 
+const Stories := preload("res://core/resident_stories.gd")
 const TRAIT_ORDER: Array[String] = [
 	"trait_social",
 	"trait_neat",
@@ -155,13 +156,15 @@ func _pick_random_trait_id() -> String:
 	return TRAIT_ORDER[randi() % TRAIT_ORDER.size()]
 
 
-func _create_instance(species_id: String, forced_nickname: String = "", forced_trait: String = "") -> ResidentInstance:
+func _create_instance(species_id: String, forced_nickname: String = "", forced_trait: String = "", restoring := false) -> ResidentInstance:
 	var inst := ResidentInstance.new()
 	inst.uid = _allocate_uid()
 	inst.species_id = species_id
 	inst.nickname = forced_nickname if not forced_nickname.is_empty() else _pick_default_nickname(species_id)
-	var chosen_trait: String = forced_trait if TRAIT_DEFS.has(forced_trait) else _pick_random_trait_id()
-	inst.trait_id = chosen_trait
+	if TRAIT_DEFS.has(forced_trait):
+		inst.trait_id = forced_trait
+	else:
+		inst.trait_id = Stories.restored_trait(inst.uid) if restoring else _pick_random_trait_id()
 	inst.level = 1
 	inst.exp = 0
 	inst.bond_level = 1
@@ -703,7 +706,7 @@ func apply_dict(data: Dictionary, fallback_species_ids: Array = [], fallback_ass
 			if inst.nickname.is_empty():
 				inst.nickname = _pick_default_nickname(inst.species_id)
 			if not TRAIT_DEFS.has(inst.trait_id):
-				inst.trait_id = _pick_random_trait_id()
+				inst.trait_id = Stories.restored_trait(inst.uid)
 			residents.append(sp)
 			resident_instances.append(inst)
 			if not inst.assigned_building_id.is_empty():
@@ -757,7 +760,7 @@ func apply_dict(data: Dictionary, fallback_species_ids: Array = [], fallback_ass
 						forced_trait = str(profile["trait_id"])
 						starter_used[sid] = true
 						break
-			resident_instances.append(_create_instance(sid, forced_name, forced_trait))
+			resident_instances.append(_create_instance(sid, forced_name, forced_trait, true))
 
 		var assign_source: Dictionary = fallback_assignments
 		if assign_source.is_empty():

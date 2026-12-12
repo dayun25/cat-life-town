@@ -6,6 +6,8 @@ extends Node2D
 signal clicked(building_node: Node2D)
 
 const TEXTURE_DIR := "res://assets/textures/buildings/"
+const VISIT_FX_SCRIPT := preload("res://world/building_visit_fx.gd")
+const UPGRADE_ART_SCRIPT := preload("res://world/building_upgrade_art.gd")
 
 # 每座建筑的贴图缩放与微调偏移（相对于占地最前格底部顶点 p_front），保证严丝合缝踩在 2:1 菱形格上
 const SPRITE_TUNING: Dictionary = {
@@ -41,6 +43,17 @@ var _shortage_badge: Label
 var _label_material: CanvasItemMaterial
 var _shortage_text: String = ""
 var _bounce_tween: Tween
+var _visit_fx: Node2D
+var _upgrade_art: Node2D
+var _is_ghost: bool = false
+
+
+func _enter_tree() -> void:
+	if _label != null or _badge != null or _shortage_badge != null:
+		var unshaded_mat: CanvasItemMaterial = _ensure_label_material()
+		for tag: Label in [_label, _badge, _shortage_badge]:
+			if tag != null and is_instance_valid(tag):
+				tag.material = unshaded_mat
 
 
 func _exit_tree() -> void:
@@ -58,6 +71,7 @@ func _ensure_label_material() -> CanvasItemMaterial:
 
 
 func setup(b_data: BuildingData, origin_cell: Vector2i, b_level: int = 1) -> void:
+	_is_ghost = false
 	data = b_data
 	grid_origin = origin_cell
 	level = b_level
@@ -66,7 +80,10 @@ func setup(b_data: BuildingData, origin_cell: Vector2i, b_level: int = 1) -> voi
 	var elev: float = TownMapLayout.get_elevation(origin_cell)
 	position = IsoGrid.grid_to_world_elev(anchor_cell, elev)
 	_setup_sprite()
+	_sync_upgrade_art()
 	_build_labels()
+	_sync_visit_fx()
+	_ensure_visual_layer_order()
 	queue_redraw()
 
 
@@ -89,6 +106,8 @@ func _setup_sprite() -> void:
 	_has_texture = false
 	var tex := _resolve_building_texture()
 	if tex == null:
+		if _sprite != null and is_instance_valid(_sprite):
+			_sprite.visible = false
 		return
 
 	if _sprite == null:
@@ -96,6 +115,7 @@ func _setup_sprite() -> void:
 		_sprite.centered = false
 		_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		add_child(_sprite)
+	_sprite.visible = true
 
 	if _sprite.texture != tex:
 		_hit_mask = null
@@ -117,9 +137,80 @@ func _setup_sprite() -> void:
 
 
 func setup_ghost(b_data: BuildingData) -> void:
+	_is_ghost = true
 	data = b_data
 	_setup_sprite()
+	if _upgrade_art != null and is_instance_valid(_upgrade_art):
+		_upgrade_art.visible = false
+		if _upgrade_art.get_parent() == self:
+			remove_child(_upgrade_art)
+		_upgrade_art.queue_free()
+	_upgrade_art = null
+	if _visit_fx != null and is_instance_valid(_visit_fx):
+		_visit_fx.visible = false
 	queue_redraw()
+
+
+func _sync_upgrade_art() -> void:
+	var wants_art := (not _is_ghost) and data != null and (data.category == "shop" or data.category == "producer")
+	if not wants_art:
+		if _upgrade_art != null and is_instance_valid(_upgrade_art):
+			if _upgrade_art.get_parent() == self:
+				remove_child(_upgrade_art)
+			_upgrade_art.queue_free()
+		_upgrade_art = null
+		return
+	if _upgrade_art == null or not is_instance_valid(_upgrade_art):
+		_upgrade_art = UPGRADE_ART_SCRIPT.new()
+		_upgrade_art.name = "BuildingUpgradeArt"
+		add_child(_upgrade_art)
+	var tune: Dictionary = SPRITE_TUNING.get(data.building_id, {})
+	var base_scale: float = float(tune.get("scale", (300.0 if data.footprint.x >= 2 else 215.0) / 512.0))
+	var off_y: float = float(tune.get("offset_y", 6.0))
+	var label_y: float = float(tune.get("label_y", -240.0)) if _has_texture else -145.0
+	_upgrade_art.call(
+		"configure",
+		data.building_id,
+		data.category,
+		level,
+		_has_texture,
+		_is_ghost,
+		base_scale,
+		off_y,
+		label_y,
+		data.footprint
+	)
+
+
+func _ensure_visual_layer_order() -> void:
+	var next_idx := 0
+	if _sprite != null and is_instance_valid(_sprite) and _sprite.get_parent() == self:
+		move_child(_sprite, next_idx)
+		next_idx += 1
+	if _upgrade_art != null and is_instance_valid(_upgrade_art) and _upgrade_art.get_parent() == self:
+		move_child(_upgrade_art, next_idx)
+		next_idx += 1
+	for tag: Label in [_label, _badge, _shortage_badge]:
+		if tag != null and is_instance_valid(tag) and tag.get_parent() == self:
+			move_child(tag, next_idx)
+			next_idx += 1
+	if _visit_fx != null and is_instance_valid(_visit_fx) and _visit_fx.get_parent() == self:
+		move_child(_visit_fx, next_idx)
+
+
+func _sync_visit_fx() -> void:
+	var wants_fx := data != null and data.category == "shop"
+	if not wants_fx:
+		if _visit_fx != null and is_instance_valid(_visit_fx):
+			_visit_fx.queue_free()
+		_visit_fx = null
+		return
+	if _visit_fx == null or not is_instance_valid(_visit_fx):
+		_visit_fx = VISIT_FX_SCRIPT.new()
+		_visit_fx.name = "BuildingVisitFX"
+		add_child(_visit_fx)
+	_visit_fx.visible = true
+	_visit_fx.call("configure", data.building_id, _has_texture)
 
 
 func contains_art(point: Vector2) -> bool:
@@ -196,6 +287,8 @@ func set_level(new_level: int) -> void:
 	level = new_level
 	if _label and data:
 		_label.text = "%s Lv.%d" % [data.display_name, level]
+	if _upgrade_art != null and is_instance_valid(_upgrade_art):
+		_upgrade_art.call("set_level", level, not _is_ghost)
 	play_tap_bounce()
 
 

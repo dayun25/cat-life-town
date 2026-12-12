@@ -4,6 +4,7 @@ extends Node
 const Sheet := preload("res://ui/pocket_panel.gd")
 const Keepsake := preload("res://world/agents/keepsake.gd")
 const HarborCartPanel := preload("res://ui/harbor_cart_panel.gd")
+const StoryPanel := preload("res://ui/resident_story_panel.gd")
 const GUIDE := {
 	"rescue": ["喷泉边的小客人", "它淋湿了，带去洗个热水澡吧。", "去洗护屋"],
 	"meal": ["给新朋友做顿饭", "点猫饭馆做一餐，或去码头钓鱼。", "去做饭"],
@@ -25,6 +26,8 @@ var _first_stray: Node2D
 var _idle_elapsed := 0.0
 var _day_today := ""
 var _checkin := false
+var _resident_session_id := 0
+var _resident_ctx: Dictionary = {}
 
 
 func setup(world: Node) -> void:
@@ -37,6 +40,8 @@ func setup(world: Node) -> void:
 	GameManager.shop_level_changed.connect(_upgraded)
 	QuestManager.quests_updated.connect(_advance)
 	ResidentManager.manual_assignment_changed.connect(_assigned)
+	if not ResidentManager.resident_instances_changed.is_connected(_check_resident_panel_freshness):
+		ResidentManager.resident_instances_changed.connect(_check_resident_panel_freshness)
 	if SaveManager.write_blocked:
 		return
 	if town.is_new_town and not SaveManager.story.has("intro"):
@@ -53,6 +58,12 @@ func setup(world: Node) -> void:
 	_show_step(true)
 	if town.is_new_town:
 		_save()
+
+
+func _exit_tree() -> void:
+	if ResidentManager != null and ResidentManager.resident_instances_changed.is_connected(_check_resident_panel_freshness):
+		ResidentManager.resident_instances_changed.disconnect(_check_resident_panel_freshness)
+	_dismiss_resident_panel(false)
 
 
 func _phase_changed(_phase: String, _name: String, _tint: Color) -> void:
@@ -281,6 +292,7 @@ func _settled(result: MiniGameResult, saved: bool) -> void:
 
 
 func _process(delta: float) -> void:
+	_check_resident_panel_freshness()
 	if not _guide:
 		return
 	var free: bool = town.is_town_idle()
@@ -402,99 +414,440 @@ func _show_receipt(result: MiniGameResult, saved: bool) -> void:
 
 
 func show_resident(agent: Node2D) -> void:
+	_check_resident_panel_freshness()
+	if not is_instance_valid(agent) or not agent.is_inside_tree() or agent.is_queued_for_deletion():
+		return
 	var inst: ResidentInstance = agent.resident
-	if not inst or not town.is_town_idle():
+	if inst == null or ResidentManager.get_instance_by_uid(inst.uid) != inst:
+		return
+	if town == null or not town.is_town_idle() or not town._animal_agents.has(agent):
 		return
 	var panel = _open(inst.nickname)
 	if not panel:
 		return
+	_resident_session_id += 1
+	var sid := _resident_session_id
 	agent.set_process(false)
-	panel.tree_exited.connect(_release_agent.bind(agent))
 	panel.picture(_portrait(inst.species_id), 290)
 	var sp: SpeciesData = ResidentManager.species_catalog[inst.species_id]
 	var keepsake := str(Keepsake.NAMES.get(inst.accessory_id, ""))
 	panel.copy("  ·  ".join(PackedStringArray([sp.display_name, ResidentManager.get_trait_name(inst.trait_id)])) + ("  ·  " + keepsake if keepsake else ""), 32, Sheet.LEAF)
+	var snap := _read_agent_life(agent)
+	var activity_lbl: Label = panel.copy(_describe_activity(snap, inst), 31, Color("#8A4E22"))
+	activity_lbl.name = "ResidentActivityLabel"
 	var status: Label = panel.copy(_describe(inst), 33)
-	var text: Label = panel.copy(ResidentManager.get_trait_chat_line(inst.trait_id), 34)
+	status.name = "ResidentStatusLabel"
+	var text: Label = panel.copy(_opening_resident_line(inst, snap), 34)
+	text.name = "ResidentReplyLabel"
+	_resident_ctx = {
+		"session_id": sid,
+		"slot": SaveManager.slot,
+		"uid": inst.uid,
+		"inst": inst,
+		"panel_ref": weakref(panel),
+		"agent_ref": weakref(agent),
+		"status_ref": weakref(status),
+		"reply_ref": weakref(text),
+	}
+	panel.tree_exited.connect(_on_resident_panel_closed.bind(sid), CONNECT_ONE_SHOT)
+	if not agent.tree_exiting.is_connected(_on_resident_agent_exiting):
+		agent.tree_exiting.connect(_on_resident_agent_exiting, CONNECT_ONE_SHOT)
 	var actions: HBoxContainer = panel.row()
-	panel.button("摸摸头", func() -> void:
-		AudioManager.play_sfx("cat_happy", -2, 0.08)
-		AudioManager.vibrate()
-		var key := "patted_" + inst.uid
-		var today := TimeWeatherManager.day_number
-		if int(SaveManager.story.get(key, 0)) != today:
-			SaveManager.story[key] = today
-			inst.mood = minf(100.0, inst.mood + 8.0)
-			ResidentManager._apply_bond_exp_to_instance(inst, 8)
-			var gift := InventoryManager.add_item("fish_common", 1)
-			text.text = "呼噜噜，送你一条小鱼！" if gift else "呼噜噜，今天也喜欢你！"
-			_save()
-		else:
-			text.text = "再挠挠耳朵后面…"
-		status.text = _describe(inst)
-		agent.say("最喜欢你了！")
-	, "cream", actions)
-	panel.button("喂食  ·  1 鲜鱼", func() -> void:
-		var reward := ResidentManager.feed_resident(inst.uid)
-		text.text = reward.message
-		status.text = _describe(inst)
-		if reward.ok:
-			AudioManager.play_sfx("bowl_plop")
-	, "gold", actions)
+	var pat_btn: Button = panel.button("摸摸头", _on_resident_pat.bind(sid), "cream", actions)
+	pat_btn.name = "PatButton"
+	var feed_btn: Button = panel.button("喂食  ·  1 鲜鱼", _on_resident_feed.bind(sid), "gold", actions)
+	feed_btn.name = "FeedButton"
 	if inst.assigned_building_id != "":
-		panel.button("召回休息", func() -> void:
-			ResidentManager.unassign_instance(inst.uid)
-			agent.stop_visit()
-			panel.queue_free()
-			agent.say("下班咯！")
-		, "cream")
+		var recall_btn: Button = panel.button("召回休息", _on_resident_recall.bind(sid), "cream")
+		recall_btn.name = "RecallButton"
 	else:
-		panel.button("安排工作", func() -> void:
-			panel.queue_free()
-			town._open_roster_panel(true)
-		)
-	panel.button("拍张合照", func() -> void:
+		var assign_btn: Button = panel.button("安排工作", _on_resident_assign.bind(sid))
+		assign_btn.name = "AssignButton"
+	var memories: HBoxContainer = panel.row()
+	var photo_btn: Button = panel.button("拍张合照", _on_resident_photo.bind(sid), "cream", memories)
+	photo_btn.name = "PhotoButton"
+	var story_btn: Button = panel.button("听故事", _on_resident_story.bind(sid), "mint", memories)
+	story_btn.name = "StoryButton"
+
+
+func _on_resident_story(sid: int) -> void:
+	var active := _validate_resident_session(sid)
+	if active.is_empty():
+		return
+	var book := StoryPanel.new(func(child: Control): return _validate_resident_session(sid, child), _portrait(active.inst.species_id))
+	_resident_ctx["book"] = weakref(book)
+	town._overlay_layer.add_child(book)
+
+
+func _is_resident_ctx_fresh(ctx: Dictionary) -> bool:
+	if ctx.is_empty() or town == null or not is_instance_valid(town) or not town.is_inside_tree():
+		return false
+	if SaveManager.slot != int(ctx.get("slot", -1)):
+		return false
+	var panel: Control = (ctx["panel_ref"] as WeakRef).get_ref() as Control
+	if panel == null or not is_instance_valid(panel) or not panel.is_inside_tree() or panel.is_queued_for_deletion():
+		return false
+	var agent: Node2D = (ctx["agent_ref"] as WeakRef).get_ref() as Node2D
+	if agent == null or not is_instance_valid(agent) or not agent.is_inside_tree() or agent.is_queued_for_deletion():
+		return false
+	if not town._animal_agents.has(agent):
+		return false
+	var inst: ResidentInstance = ctx.get("inst") as ResidentInstance
+	var uid := str(ctx.get("uid", ""))
+	if inst == null or uid.is_empty() or agent.resident != inst:
+		return false
+	return ResidentManager.get_instance_by_uid(uid) == inst
+
+
+func _check_resident_panel_freshness() -> void:
+	if _resident_ctx.is_empty():
+		return
+	if not _is_resident_ctx_fresh(_resident_ctx):
+		_dismiss_resident_panel()
+
+
+func _validate_resident_session(session_id: int, book: Control = null) -> Dictionary:
+	if session_id <= 0 or session_id != _resident_session_id or _resident_ctx.is_empty():
+		return {}
+	if not _is_resident_ctx_fresh(_resident_ctx):
+		_dismiss_resident_panel()
+		return {}
+	if get_tree() == null or get_tree().paused or MiniGameBridge.is_in_minigame:
+		return {}
+	var panel: Control = (_resident_ctx["panel_ref"] as WeakRef).get_ref() as Control
+	if book != null:
+		if not _resident_ctx.has("book") or _resident_ctx.book.get_ref() != book or book.is_queued_for_deletion():
+			return {}
+		panel = book
+	if panel == null or not panel.is_visible_in_tree():
+		return {}
+	if town._overlay_layer == null or town._overlay_layer.get_child_count() == 0 or town._overlay_layer.get_child(-1) != panel:
+		return {}
+	return {
+		"panel": panel,
+		"agent": (_resident_ctx["agent_ref"] as WeakRef).get_ref() as Node2D,
+		"inst": _resident_ctx["inst"] as ResidentInstance,
+		"status": (_resident_ctx["status_ref"] as WeakRef).get_ref() as Label,
+		"reply": (_resident_ctx["reply_ref"] as WeakRef).get_ref() as Label,
+	}
+
+
+func _retire_resident_overlay(panel: Control, detach_now: bool) -> void:
+	if panel == null:
+		return
+	panel.hide()
+	if detach_now and panel.get_parent() != null:
+		panel.get_parent().remove_child(panel)
+	if not panel.is_queued_for_deletion():
 		panel.queue_free()
-		_take_photo(agent, "港湾一日")
-	, "cream")
+
+
+func _release_resident_agent_from_ctx(ctx: Dictionary, detach_now := false) -> void:
+	# 弹窗栈移除任意一层都会重新显示栈顶。先退故事，再退详情。
+	# 整树退出或父层正在移除子节点时仅隐藏并排队释放。
+	if ctx.has("book"):
+		_retire_resident_overlay(ctx.book.get_ref(), detach_now)
+	var agent: Node2D = (ctx["agent_ref"] as WeakRef).get_ref() as Node2D
+	if agent != null and is_instance_valid(agent):
+		if agent.tree_exiting.is_connected(_on_resident_agent_exiting):
+			agent.tree_exiting.disconnect(_on_resident_agent_exiting)
+		if agent.is_inside_tree() and not agent.is_queued_for_deletion():
+			agent.set_process(true)
+
+
+func _dismiss_resident_panel(detach_now: bool = true) -> void:
+	if _resident_ctx.is_empty():
+		return
+	var ctx := _resident_ctx
+	_resident_ctx = {}
+	_resident_session_id += 1
+	_release_resident_agent_from_ctx(ctx, detach_now)
+	_retire_resident_overlay(ctx.panel_ref.get_ref(), detach_now)
+
+
+func _on_resident_panel_closed(session_id: int) -> void:
+	if session_id != _resident_session_id or _resident_ctx.is_empty():
+		return
+	var ctx := _resident_ctx
+	_resident_ctx = {}
+	_resident_session_id += 1
+	_release_resident_agent_from_ctx(ctx)
+
+
+func _on_resident_agent_exiting() -> void:
+	_dismiss_resident_panel(false)
+
+
+func _on_resident_pat(session_id: int) -> void:
+	var active := _validate_resident_session(session_id)
+	if active.is_empty():
+		return
+	var inst: ResidentInstance = active["inst"]
+	var agent: Node2D = active["agent"]
+	var status: Label = active["status"]
+	var reply: Label = active["reply"]
+	AudioManager.play_sfx("cat_happy", -2, 0.08)
+	AudioManager.vibrate()
+	var key := "patted_" + inst.uid
+	var today := TimeWeatherManager.day_number
+	var first_today := int(SaveManager.story.get(key, 0)) != today
+	var gift := 0
+	if first_today:
+		SaveManager.story[key] = today
+		inst.mood = minf(100.0, inst.mood + 8.0)
+		ResidentManager._apply_bond_exp_to_instance(inst, 8)
+		gift = InventoryManager.add_item("fish_common", 1)
+		_save()
+	if reply != null and is_instance_valid(reply):
+		reply.text = _pat_reply(inst.bond_level, first_today, gift > 0)
+	if status != null and is_instance_valid(status):
+		status.text = _describe(inst)
+	if is_instance_valid(agent):
+		agent.say(_pat_bubble(inst.bond_level, first_today))
+		_pulse_agent_fx(agent, "pat")
+
+
+func _on_resident_feed(session_id: int) -> void:
+	var active := _validate_resident_session(session_id)
+	if active.is_empty():
+		return
+	var inst: ResidentInstance = active["inst"]
+	var agent: Node2D = active["agent"]
+	var status: Label = active["status"]
+	var reply: Label = active["reply"]
+	var reward := ResidentManager.feed_resident(inst.uid)
+	if reward.ok:
+		AudioManager.play_sfx("bowl_plop")
+		var bond_up := bool(reward.get("bond_leveled_up", false))
+		if reply != null and is_instance_valid(reply):
+			reply.text = str(reward.message) + "\n" + _feed_bond_reply(inst.bond_level, bond_up)
+		if is_instance_valid(agent):
+			agent.say(_feed_bubble(inst.bond_level))
+			_pulse_agent_fx(agent, "feed")
+	elif reply != null and is_instance_valid(reply):
+		reply.text = str(reward.message)
+	if status != null and is_instance_valid(status):
+		status.text = _describe(inst)
+
+
+func _on_resident_recall(session_id: int) -> void:
+	var active := _validate_resident_session(session_id)
+	if active.is_empty():
+		return
+	var inst: ResidentInstance = active["inst"]
+	var agent: Node2D = active["agent"]
+	if inst.assigned_building_id != "":
+		ResidentManager.unassign_instance(inst.uid)
+		if is_instance_valid(agent):
+			agent.stop_visit()
+			agent.say("下班咯！")
+	_dismiss_resident_panel()
+
+
+func _on_resident_assign(session_id: int) -> void:
+	var active := _validate_resident_session(session_id)
+	if active.is_empty():
+		return
+	_dismiss_resident_panel()
+	if town != null and is_instance_valid(town):
+		town._open_roster_panel(true)
+
+
+func _on_resident_photo(session_id: int) -> void:
+	var active := _validate_resident_session(session_id)
+	if active.is_empty():
+		return
+	var agent: Node2D = active["agent"]
+	_dismiss_resident_panel()
+	_take_photo(agent, "港湾一日")
+
+
+func _read_agent_life(agent: Node2D) -> Dictionary:
+	if is_instance_valid(agent) and agent.has_method("life_snapshot"):
+		var raw: Variant = agent.call("life_snapshot")
+		if raw is Dictionary:
+			return raw as Dictionary
+	return {
+		"activity": "idle",
+		"elapsed": 0.0,
+		"partner_uid": "",
+		"target_id": "",
+		"facing": 1.0,
+		"speaking": false,
+	}
+
+
+func _resolve_target_name(target_id: String) -> String:
+	if target_id.is_empty():
+		return ""
+	var entry := GameManager.get_placement(target_id)
+	var bid := str(entry.get("building_id", target_id.get_slice("#", 0)))
+	var b_data := GameManager.building_catalog.get(bid) as BuildingData
+	return b_data.display_name if b_data != null else ""
+
+
+func _describe_activity(snap: Dictionary, _inst: ResidentInstance) -> String:
+	var act := str(snap.get("activity", "idle"))
+	var target_name := _resolve_target_name(str(snap.get("target_id", "")))
+	var partner_uid := str(snap.get("partner_uid", ""))
+	var partner := ResidentManager.get_instance_by_uid(partner_uid) if not partner_uid.is_empty() else null
+	match act:
+		"walk":
+			return "此刻 · 正在街上慢慢散步"
+		"sun":
+			return "此刻 · 正在%s晒太阳" % target_name if not target_name.is_empty() else "此刻 · 正在暖阳下晒太阳"
+		"butterfly":
+			return "此刻 · 正在%s追蝴蝶" % target_name if not target_name.is_empty() else "此刻 · 正在花丛边追蝴蝶"
+		"shelter":
+			return "此刻 · 正在%s屋檐下听雨" % target_name if not target_name.is_empty() else "此刻 · 正在屋檐下听雨"
+		"rest":
+			return "此刻 · 正在%s打盹休息" % target_name if not target_name.is_empty() else "此刻 · 正在小憩打盹"
+		"work":
+			return "此刻 · 正在%s认真值班" % target_name if not target_name.is_empty() else "此刻 · 正在店里认真值班"
+		"greet":
+			return "此刻 · 正和「%s」打招呼" % partner.nickname if partner != null else "此刻 · 正和路过的邻居打招呼"
+		"visit":
+			return "此刻 · 正在逛%s" % target_name if not target_name.is_empty() else "此刻 · 正在小镇里串门"
+		_:
+			return "此刻 · 正在街角四处张望"
+
+
+func _bond_tier_title(bond_level: int) -> String:
+	match clampi(bond_level, 1, ResidentInstance.MAX_BOND_LEVEL):
+		1: return "初相识"
+		2: return "小熟络"
+		3: return "好伙伴"
+		4: return "贴心友"
+		_: return "最亲密"
+
+
+func _opening_resident_line(inst: ResidentInstance, snap: Dictionary) -> String:
+	var trait_line := ResidentManager.get_trait_chat_line(inst.trait_id)
+	var act := str(snap.get("activity", "idle"))
+	var lv := clampi(inst.bond_level, 1, ResidentInstance.MAX_BOND_LEVEL)
+	if act == "greet":
+		return "「刚才聊得真开心，你也来坐坐吧~」" if lv >= 3 else "「碰巧遇见邻居，打了声招呼~」"
+	match lv:
+		1:
+			return trait_line if not trait_line.is_empty() else "「这里好暖和，还在慢慢熟悉街道呢。」"
+		2:
+			return "%s（看见你晃了晃尾巴）" % trait_line if not trait_line.is_empty() else "「见到你真开心，今天也要慢慢逛！」"
+		3:
+			return "「听到你的脚步声就回头啦——%s」" % trait_line if not trait_line.is_empty() else "「听到你的脚步声，特意在这等你呢。」"
+		4:
+			return "「今天也想和你多待一会儿，%s」" % trait_line if not trait_line.is_empty() else "「有你在的小镇，每天都很安心呀。」"
+		_:
+			return "「不管在忙什么，看见你就立刻开心起来啦！」"
+
+
+func _pat_reply(bond_level: int, first_today: bool, got_gift: bool) -> String:
+	var lv := clampi(bond_level, 1, ResidentInstance.MAX_BOND_LEVEL)
+	if first_today:
+		if got_gift:
+			match lv:
+				1: return "有些害羞地蹭了蹭手心，送你一条小鱼！"
+				2: return "呼噜噜，把刚藏好的小鱼送给你！"
+				3: return "眯起眼睛歪头蹭你，悄悄递来一条小鱼！"
+				4: return "尾巴翘得高高的，把最鲜的小鱼留给你！"
+				_: return "扑进怀里大声呼噜，把宝贝小鱼塞给你！"
+		else:
+			match lv:
+				1: return "轻轻蹭了蹭手心，今天也喜欢你！"
+				2: return "呼噜噜，今天也喜欢你！"
+				3: return "眯起眼睛蹭着你，今天也很安心！"
+				4: return "尾巴轻轻缠住手腕，一直陪着你！"
+				_: return "紧贴着你的掌心呼噜，永远最喜欢你！"
+	match lv:
+		1: return "耳朵轻轻抖了抖，似乎还想再摸一下…"
+		2: return "再挠挠耳朵后面…"
+		3: return "舒服得把下巴垫在你手背上了…"
+		4: return "翻出软软的小肚皮，只给你摸哦…"
+		_: return "依偎着呼噜个不停，已经完全信赖你了！"
+
+
+func _pat_bubble(bond_level: int, first_today: bool) -> String:
+	var lv := clampi(bond_level, 1, ResidentInstance.MAX_BOND_LEVEL)
+	if first_today:
+		match lv:
+			1: return "谢谢摸头~"
+			2: return "呼噜噜~"
+			3: return "最喜欢摸头啦！"
+			4: return "最喜欢你了！"
+			_: return "永远最喜欢你！"
+	match lv:
+		1: return "再摸一下下…"
+		2: return "真舒服~"
+		3: return "呼噜呼噜~"
+		4: return "好安心呀~"
+		_: return "有你真好~"
+
+
+func _feed_bond_reply(bond_level: int, bond_leveled_up: bool) -> String:
+	if bond_leveled_up:
+		return "「哇，我们的默契又更近一步啦！」"
+	match clampi(bond_level, 1, ResidentInstance.MAX_BOND_LEVEL):
+		1: return "「谢谢你的鲜鱼，味道真不错！」"
+		2: return "「果然你挑的小鱼最合胃口~」"
+		3: return "「每次吃你喂的饭，力气就满满的！」"
+		4: return "「能和你分享美食，就是最幸福的事啦！」"
+		_: return "「这世上最好吃的，就是你亲手递来的小鱼！」"
+
+
+func _feed_bubble(bond_level: int) -> String:
+	match clampi(bond_level, 1, ResidentInstance.MAX_BOND_LEVEL):
+		1: return "好好吃~"
+		2: return "真香呀！"
+		3: return "吃得超满足！"
+		4: return "最爱你的手艺！"
+		_: return "幸福满格！"
+
+
+func _pulse_agent_fx(agent: Node2D, kind: String) -> void:
+	if not is_instance_valid(agent):
+		return
+	var fx := agent.get_node_or_null("ResidentLifeFX")
+	if fx != null and fx.has_method("play_interaction_pulse"):
+		fx.call("play_interaction_pulse", kind)
 
 
 func _describe(inst: ResidentInstance) -> String:
 	var favorite: String = ResidentManager.species_catalog[inst.species_id].favorite_tags[0] if not ResidentManager.species_catalog[inst.species_id].favorite_tags.is_empty() else "fish"
 	var dish: String = {"fish":"鲜鱼", "yuzu":"柚子浴", "warm_tea":"热茶", "freeze_dried":"冻干", "bone":"烤骨头"}.get(favorite, InventoryManager.get_item_display_name(favorite))
-	return "体力 %d  ·  心情 %d  ·  羁绊 Lv.%d\n最喜欢%s" % [inst.stamina, inst.mood, inst.bond_level, dish]
-
-
-func _release_agent(agent: Node2D) -> void:
-	if is_instance_valid(agent):
-		agent.set_process(true)
+	return "体力 %d  ·  心情 %d  ·  羁绊 Lv.%d（%s）\n最喜欢%s" % [inst.stamina, inst.mood, inst.bond_level, _bond_tier_title(inst.bond_level), dish]
 
 
 func _take_photo(agent: Node2D, label: String) -> void:
-	if not is_instance_valid(agent):
+	if not is_instance_valid(agent) or agent.resident == null:
 		return
-	var uid: String = agent.resident.uid
+	var inst: ResidentInstance = agent.resident
+	var uid: String = inst.uid
+	if ResidentManager.get_instance_by_uid(uid) != inst:
+		return
+	var slot := SaveManager.slot
+	var agent_ref: WeakRef = weakref(agent)
 	_focus(agent.position, 1.56)
 	_remember(label, uid)
 	if DisplayServer.get_name() != "headless":
 		var moment: Dictionary = SaveManager.story.album.front()
 		await get_tree().create_timer(0.54).timeout
-		if town.is_town_idle() and is_instance_valid(agent):
-			town._hud.hide()
-			await RenderingServer.frame_post_draw
-			var image := get_viewport().get_texture().get_image()
-			town._hud.show()
-			var side := mini(image.get_width(), image.get_height())
-			var offset := (image.get_size() - Vector2i.ONE * side) / 2
-			var photo := image.get_region(Rect2i(offset, Vector2i.ONE * side))
-			photo.resize(600, 600, Image.INTERPOLATE_LANCZOS)
-			var number := (int(SaveManager.story.get("shutter", 0)) + 1) % 40
-			if photo.save_webp(_photo_path(number), true, 0.86) == OK:
-				SaveManager.story["shutter"] = number
-				for other in SaveManager.story.album:
-					if other.get("photo", -1) == number:
-						other.erase("photo")
-				moment["photo"] = number
+		var live_agent: Node2D = agent_ref.get_ref() as Node2D
+		if SaveManager.slot != slot or town == null or not is_instance_valid(town) or not town.is_town_idle() or live_agent == null or not is_instance_valid(live_agent) or ResidentManager.get_instance_by_uid(uid) != inst:
+			return
+		town._hud.hide()
+		await RenderingServer.frame_post_draw
+		var image := get_viewport().get_texture().get_image()
+		town._hud.show()
+		var side := mini(image.get_width(), image.get_height())
+		var offset := (image.get_size() - Vector2i.ONE * side) / 2
+		var photo := image.get_region(Rect2i(offset, Vector2i.ONE * side))
+		photo.resize(600, 600, Image.INTERPOLATE_LANCZOS)
+		var number := (int(SaveManager.story.get("shutter", 0)) + 1) % 40
+		if photo.save_webp(_photo_path(number), true, 0.86) == OK:
+			SaveManager.story["shutter"] = number
+			for other in SaveManager.story.album:
+				if other.get("photo", -1) == number:
+					other.erase("photo")
+			moment["photo"] = number
 	_save()
 	GameManager.show_toast("回忆已放进小镇相册。")
 

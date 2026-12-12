@@ -147,25 +147,186 @@ func is_point_inside(point: Vector2) -> bool:
 	return is_visible_in_tree() and Rect2(-60, -107, 120, 139).has_point(to_local(point))
 
 
+const FAVORITES := {
+	"trait_social": ["shop_catnip_cafe", "decor_lanterns", "decor_cat_tree"],
+	"trait_neat": ["shop_grooming", "shop_massage", "shop_capybara_onsen"],
+	"trait_foodie": ["shop_cat_meal", "shop_grilled_fish", "shop_dog_bbq"],
+	"trait_lucky": ["decor_flowers", "decor_lanterns", "decor_cat_tree"],
+	"trait_chill": ["decor_bench", "shop_massage", "housing_cat_house"],
+}
+const REST_SITES := ["housing_cat_house", "shop_capybara_onsen", "shop_massage"]
+const SHELTERS := ["shop_catnip_cafe", "shop_cat_meal", "shop_grooming", "housing_cat_house"]
+const GREET_RADIUS := 164.0
+var _activity := "idle"
+var _elapsed := 0.0
+var _planned := ""
+var _ambient := false
+var _partner: Node2D
+var _leads := false
+var _replied := false
+var _cooldown := 0.0
+var _previous_kind := ""
+var _outing := false
+
+
+func life_snapshot() -> Dictionary:
+	return {
+		"activity": _activity, "elapsed": _elapsed,
+		"partner_uid": _partner.resident.uid if is_instance_valid(_partner) else "",
+		"target_id": _target, "facing": _facing_dir, "speaking": _bubble != null and _bubble.visible,
+	}
+
+
+func _set_activity(value: String) -> void:
+	if value != _activity:
+		_activity = value
+		_elapsed = 0.0
+
+
+func _clear_ambient() -> void:
+	if _ambient:
+		_bubble.visible = false
+		_bubble_timer = 0.0
+		_ambient = false
+
+
+func _chat(line: String, duration: float) -> void:
+	if _bubble == null or (_bubble.visible and not _ambient):
+		return
+	_bubble.text = line
+	_bubble.visible = true
+	_bubble_timer = duration
+	_ambient = true
+
+
 func say(text: String, seconds := 3.0) -> void:
+	_end_greeting()
+	_ambient = false
 	_bubble.text = text
 	_bubble.visible = true
 	_bubble_timer = seconds
 
 
+func _needs_rest() -> bool:
+	return resident.is_tired() or TimeWeatherManager.current_phase_id == "night"
+
+
+func _available() -> bool:
+	return (resident != null and is_inside_tree() and is_processing() and can_process()
+		and not is_queued_for_deletion() and is_visible_in_tree() and not _needs_rest()
+		and resident.assigned_building_id.is_empty() and _target.is_empty() and _visit == Visit.WALK
+		and not _outing and _road_open(_current_cell))
+
+
+func can_greet() -> bool:
+	# 只拦下自由漫步或歇脚的邻居，保留各自的散步路径。
+	return (_available() and _cooldown <= 0 and _partner == null and not _bubble.visible
+		and _activity in ["walk", "idle"])
+
+
+func greet(other: Node2D) -> bool:
+	if not is_instance_valid(other) or other == self or not can_greet() or not other.can_greet():
+		return false
+	var offset := other.position - position
+	if absf(offset.x) < 60 or offset.length_squared() > GREET_RADIUS * GREET_RADIUS:
+		return false
+	var first := resident.uid < str(other.resident.uid)
+	_begin_greeting(other, first)
+	other._begin_greeting(self, not first)
+	return true
+
+
+func _familiar() -> bool:
+	return resident.bond_level + _partner.resident.bond_level >= 5
+
+
+func _begin_greeting(other: Node2D, leads: bool) -> void:
+	_partner = other
+	_leads = leads
+	_replied = false
+	_is_moving = false
+	_facing_dir = signf(other.position.x - position.x)
+	_set_activity("greet")
+	if leads:
+		var hello := "早呀，邻居！" if TimeWeatherManager.current_phase_id == "morning" else "你好呀！"
+		_chat("老地方见？" if _familiar() else hello, 1.65)
+
+
+func _end_greeting() -> void:
+	if _activity != "greet":
+		return
+	var other := _partner
+	_partner = null
+	_clear_ambient()
+	_set_activity("idle")
+	_cooldown = 24.0 if resident.trait_id == "trait_social" else 36.0
+	if is_instance_valid(other) and other._partner == self:
+		other._end_greeting()
+
+
+func _greeting_step() -> void:
+	if not is_instance_valid(_partner) or not _available() or not _partner._available():
+		_end_greeting()
+	elif _leads:
+		if _elapsed >= 3.8:
+			_end_greeting()
+		elif _elapsed >= 1.9 and not _replied:
+			_replied = true
+			_clear_ambient()
+			_partner._chat("给你留了座！" if _familiar() else "一起逛逛？", 1.65)
+
+
 func _exit_tree() -> void:
-	_release_seat()
+	stop_visit()
+	_visit = Visit.WALK
+	_set_activity("idle")
+
+
+func _road_open(cell: Vector2i) -> bool:
+	return astar != null and not astar.is_dirty() and astar.is_in_boundsv(cell) and not astar.is_point_solid(cell)
+
+
+func refresh_roads(roads: Array[Vector2i]) -> void:
+	walkable_cells = roads
+	if not _road_open(_current_cell) or not roads.has(_current_cell):
+		stop_visit()
+		var best := INF
+		for cell in roads:
+			var point := IsoGrid.grid_to_world_elev(cell, TownMapLayout.get_elevation(cell))
+			if _road_open(cell) and position.distance_squared_to(point) < best:
+				best = position.distance_squared_to(point)
+				_current_cell = cell
+		if best < INF:
+			position = IsoGrid.grid_to_world_elev(_current_cell, TownMapLayout.get_elevation(_current_cell))
+		return
+	for cell in _path:
+		if not _road_open(cell) or not roads.has(cell):
+			stop_visit()
+			return
 
 
 func _release_seat() -> void:
+	_outing = false
 	if _target != "" and resident and GameManager.visit_slots.get(_target) == resident.uid:
 		GameManager.visit_slots.erase(_target)
 	_target = ""
+	_planned = ""
+	_clear_ambient()
 
 
 func visit_site(key: String, action: String = "") -> bool:
 	var entry := GameManager.get_placement(key)
-	if not resident or entry.is_empty() or GameManager.visit_slots.get(key, resident.uid) != resident.uid:
+	if not resident or entry.is_empty() or (GameManager.visit_slots.has(key) and _target != key):
+		return false
+	if GameManager.visit_slots.get(key, resident.uid) != resident.uid:
+		return false
+	var work := key == resident.assigned_building_id
+	if not work and ResidentManager.shop_assignments.has(key):
+		return false
+	var activity := "work" if work else _site_activity(entry.building_id)
+	if activity in ["sun", "butterfly"] and not _outdoors_ok():
+		return false
+	if not _road_open(_current_cell):
 		return false
 	var origin: Vector2i = entry.cell
 	var data: BuildingData = GameManager.building_catalog[entry.building_id]
@@ -174,7 +335,7 @@ func visit_site(key: String, action: String = "") -> bool:
 	var distance := INF
 	for cell in walkable_cells:
 		var d := cell.distance_squared_to(front)
-		if d < distance and not astar.is_point_solid(cell):
+		if d < distance and _road_open(cell):
 			distance = d
 			best = cell
 	if best.x < 0 or distance > 12:
@@ -182,7 +343,10 @@ func visit_site(key: String, action: String = "") -> bool:
 	var path := astar.get_id_path(_current_cell, best)
 	if path.is_empty():
 		return false
+	_end_greeting()
 	_release_seat()
+	_planned = activity
+	_set_activity("walk")
 	_target = key
 	GameManager.visit_slots[key] = resident.uid
 	_origin = origin
@@ -197,10 +361,14 @@ func visit_site(key: String, action: String = "") -> bool:
 
 
 func stop_visit() -> void:
+	_end_greeting()
 	_release_seat()
+	_set_activity("walk")
+	_pose = Vector2.ZERO
 	_path.clear()
 	_visit = Visit.RETURN
 	_last_stop = ""
+	_previous_kind = ""
 
 
 func visit_landmark(near: Vector2i, occasion: String) -> void:
@@ -208,67 +376,112 @@ func visit_landmark(near: Vector2i, occasion: String) -> void:
 	var shortest := INF
 	for road in walkable_cells:
 		var dist := road.distance_squared_to(near)
-		if dist < shortest and not astar.is_point_solid(road):
+		if dist < shortest and _road_open(road):
 			shortest = dist
 			_current_cell = road
 	position = IsoGrid.grid_to_world_elev(_current_cell, TownMapLayout.get_elevation(_current_cell))
 	_visit = Visit.WALK
+	_set_activity("idle")
+	_outing = true
 	_wait_timer = 6.0
 	say(occasion, 4.0)
 
 
+func _site_activity(kind: String) -> String:
+	match kind:
+		"decor_bench": return "sun"
+		"decor_flowers": return "butterfly"
+		"housing_cat_house": return "rest"
+	return "visit"
+
+
+func _outdoors_ok() -> bool:
+	return TimeWeatherManager.current_weather != "rainy" and not _needs_rest()
+
+
 func _plan_visit() -> bool:
-	if resident == null:
+	if not resident:
 		return false
-	var fav: Array = []
-	if resident.is_tired() or TimeWeatherManager.current_phase_id == "night":
-		fav = ["housing_cat_house", "decor_lanterns", "shop_capybara_onsen", "decor_bench"]
-	elif TimeWeatherManager.current_weather == "rainy":
-		fav = ["shop_catnip_cafe", "shop_cat_meal", "shop_grooming"]
-	elif not resident.assigned_building_id.is_empty() and _last_stop != resident.assigned_building_id:
-		if visit_site(resident.assigned_building_id, "正在值班"):
-			return true
+	# 疲劳和夜间优先休息。白天轮流值班与散步，雨天只去岗位或有遮蔽的地点。
+	var resting := _needs_rest()
+	var rain := TimeWeatherManager.current_weather == "rainy"
+	var job := resident.assigned_building_id
+	if not resting and job != "" and job != _last_stop and visit_site(job, "正在值班"):
+		return true
+
+	var favorites: Array = FAVORITES.get(resident.trait_id, [])
 	var candidates := GameManager.placed_buildings.duplicate()
 	candidates.shuffle()
+	var ranked: Array = []
+	var priorities: Array = REST_SITES if resting else favorites
+	for index in priorities.size() + 1:
+		ranked.append([])
 	for entry in candidates:
-		if entry.instance_id == _last_stop or not VISITS.has(entry.building_id):
+		var kind: String = entry.building_id
+		if kind == _previous_kind or not VISITS.has(kind) or entry.instance_id == job:
 			continue
-		if not fav.is_empty() and not fav.has(entry.building_id):
+		if ResidentManager.shop_assignments.has(entry.instance_id) or GameManager.visit_slots.has(entry.instance_id):
 			continue
-		var action := "在屋檐下听雨" if TimeWeatherManager.current_weather == "rainy" and entry.building_id.begins_with("shop_") else ""
-		if visit_site(entry.instance_id, action):
-			return true
+		if (resting or (rain and kind not in SHELTERS)) and kind not in REST_SITES:
+			continue
+		var rank := priorities.find(kind)
+		ranked[rank].append(entry) # -1 是不在偏好表内的备选位置。
+	for group in ranked:
+		for entry in group:
+			var action := "打个盹…" if resting else "在屋檐下听雨" if rain else ""
+			if visit_site(entry.instance_id, action):
+				if resting or rain:
+					_planned = "rest" if resting else "shelter"
+				return true
 	return false
+
+
+func check_reservation() -> void:
+	if _activity == "greet" and not _available():
+		_end_greeting()
+	if not _target.is_empty() and _visit_invalid():
+		stop_visit()
+
+
+func _visit_invalid() -> bool:
+	var entry := GameManager.get_placement(_target)
+	if entry.is_empty() or entry.cell != _origin or GameManager.visit_slots.get(_target) != resident.uid:
+		return true
+	if _planned == "work":
+		return resident.assigned_building_id != _target
+	if _planned in ["sun", "butterfly"] and not _outdoors_ok():
+		return true
+	if _planned == "shelter" and TimeWeatherManager.current_weather != "rainy":
+		return true
+	return ResidentManager.shop_assignments.has(_target)
 
 
 func _visit_step(delta: float) -> bool:
 	_pose = Vector2.ZERO
 	if _target.is_empty() and _visit != Visit.RETURN:
 		return false
-	if _target != "":
-		var entry := GameManager.get_placement(_target)
-		if entry.is_empty() or entry.cell != _origin:
-			_path.clear()
-			_release_seat()
-			_visit = Visit.RETURN
+	check_reservation()
 	if _visit == Visit.WALK:
 		if not _path.is_empty():
 			return false
 		_visit = Visit.WAIT
 		_visit_time = 0.8
-		say("等个空位…", 0.75)
+		_set_activity("idle")
+		_chat("等个空位…", 0.75)
 	_visit_time -= delta
 	_is_moving = _visit in [Visit.APPROACH, Visit.RETURN]
 	match _visit:
 		Visit.WAIT:
 			if _visit_time <= 0:
 				_visit = Visit.APPROACH
+				_set_activity("walk")
 		Visit.APPROACH:
 			position = position.move_toward(_visit_pos, _move_speed * delta)
 			if position.is_equal_approx(_visit_pos):
 				_visit = Visit.STAY
 				_visit_time = 5.5
-				say(_action, 4.0)
+				_set_activity(_planned)
+				_chat(_action, 4.0)
 		Visit.STAY:
 			match _target.get_slice("#", 0):
 				"decor_bench":
@@ -283,12 +496,15 @@ func _visit_step(delta: float) -> bool:
 					_pose.x = 5 * sin(_anim_time * 3.5)
 			if _visit_time <= 0:
 				_last_stop = _target
+				_previous_kind = _target.get_slice("#", 0)
+				_set_activity("walk")
 				_release_seat()
 				_visit = Visit.RETURN
 		Visit.RETURN:
 			var road := IsoGrid.grid_to_world_elev(_current_cell, TownMapLayout.get_elevation(_current_cell))
 			position = position.move_toward(road, _move_speed * delta)
 			if position.is_equal_approx(road):
+				_set_activity("idle")
 				_wait_timer = 1.3
 				_visit = Visit.WALK
 	return true
@@ -296,19 +512,34 @@ func _visit_step(delta: float) -> bool:
 
 func _process(delta: float) -> void:
 	_anim_time += delta
+	_elapsed += delta
+	_cooldown = maxf(0, _cooldown - delta)
 	if _bubble_timer > 0.0:
 		_bubble_timer -= delta
 		if _bubble_timer <= 0.0 and _bubble:
 			_bubble.visible = false
 
-	if _visit_step(delta):
+	if not _path.is_empty() and not _road_open(_path[0]):
+		refresh_roads(walkable_cells)
+	if _activity == "greet":
+		_greeting_step()
+	elif _visit_step(delta):
 		pass
 	elif _path.is_empty():
 		_is_moving = false
+		if _activity in ["sun", "butterfly"]:
+			if not _outdoors_ok():
+				_clear_ambient()
+				_wait_timer = 0.0
+			elif _activity == "butterfly":
+				_pose = Vector2(18 * sin(_elapsed * 4), -absf(sin(_elapsed * 4)) * 16)
+		elif _activity != "rest":
+			_set_activity("idle")
 		_wait_timer -= delta
 		if _wait_timer <= 0.0:
 			_pick_next_destination()
 	else:
+		_set_activity("walk")
 		_is_moving = true
 		var next_cell: Vector2i = _path[0]
 		var target_pos := IsoGrid.grid_to_world_elev(next_cell, TownMapLayout.get_elevation(next_cell))
@@ -341,14 +572,35 @@ func _process(delta: float) -> void:
 
 
 func _pick_next_destination() -> void:
-	if astar == null or walkable_cells.is_empty():
-		_wait_timer = 2.0
+	_outing = false
+	_set_activity("idle")
+	_wait_timer = 2.0
+	if not _road_open(_current_cell) or walkable_cells.is_empty():
 		return
-	if randf() < 0.72 and _plan_visit():
+	var rest := resident != null and _needs_rest()
+	var due := resident != null and resident.assigned_building_id != "" and resident.assigned_building_id != _last_stop
+	if (rest or due or randf() < 0.72) and _plan_visit():
 		return
-	var dest: Vector2i = walkable_cells[randi() % walkable_cells.size()]
-	if dest == _current_cell:
-		_wait_timer = 1.0
+	if rest and _previous_kind != "nap":
+		_previous_kind = "nap"
+		_wait_timer = 6.0
+		_set_activity("rest")
+		_chat("眯一小会儿…", 2.3)
+		return
+	# 初始街区还没有花坛与长椅时，也可以在散步间隙停下来玩。
+	if resident and _outdoors_ok() and not due and _previous_kind != "play":
+		var playful := resident.trait_id in ["trait_lucky", "trait_chill"]
+		if randf() < (0.55 if playful else 0.25):
+			_previous_kind = "play"
+			_wait_timer = 4.5
+			var chase := resident.trait_id == "trait_lucky" or (not playful and randf() < 0.5)
+			_set_activity("butterfly" if chase else "sun")
+			_chat("蝴蝶，等等我！" if chase else "暖洋洋…", 1.8)
+			return
+	_previous_kind = ""
+	_last_stop = ""
+	var dest: Vector2i = walkable_cells.pick_random()
+	if dest == _current_cell or not _road_open(dest):
 		return
 	var id_path := astar.get_id_path(_current_cell, dest)
 	_path.clear()
@@ -357,8 +609,12 @@ func _pick_next_destination() -> void:
 
 
 func _show_random_chat() -> void:
-	if _bubble == null:
+	if _bubble == null or _bubble.visible:
 		return
+	if TimeWeatherManager.current_weather == "rainy":
+		_chat("雨点在敲小鼓…", 2.2)
+		return
+	_ambient = true
 	var inst: ResidentInstance = null
 	if species != null and ResidentManager != null:
 		inst = resident

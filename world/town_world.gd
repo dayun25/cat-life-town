@@ -98,6 +98,7 @@ var _occupied_cells: Dictionary = {} # Vector2i -> building_node
 var _building_nodes: Dictionary = {} # building_id -> Array[Node2D]
 var _anchor_prop_nodes: Dictionary = {} # anchor_id -> Node2D
 var _region_signposts: Array[Node2D] = []
+var _neighbor_timer := 0.0
 var _animal_agents: Array[Node2D] = []
 var _pending_build_id: String = ""
 var _toast_timer: float = 0.0
@@ -313,6 +314,7 @@ func _apply_responsive_camera_framing() -> void:
 
 
 func _process(delta: float) -> void:
+	_schedule_neighbors(delta)
 	if _water_shimmer != null and _camera != null:
 		var z: float = _camera.zoom.x
 		if absf(z - _last_water_zoom) > 0.005:
@@ -341,6 +343,57 @@ func _process(delta: float) -> void:
 			_flush_income()
 
 
+# 在引导发出值班邀请前，归还刚被派驻的席位，包括面板中暂停的居民。
+func _check_reservations() -> void:
+	for agent in _animal_agents:
+		if is_instance_valid(agent):
+			agent.check_reservation()
+
+
+# 每半秒按屏幕投影分桶，每桶仅保留一位候选，密集路口也只查相邻九桶。
+func _schedule_neighbors(delta: float) -> void:
+	_neighbor_timer -= delta
+	if _neighbor_timer > 0:
+		return
+	_neighbor_timer = 0.5
+	# 热读档可能复用 UID，必须比较居民资源本身。
+	var roster := ResidentManager.resident_instances
+	var rebuild := _animal_agents.size() != roster.size()
+	if not rebuild:
+		for i in roster.size():
+			if not is_instance_valid(_animal_agents[i]) or _animal_agents[i].resident != roster[i]:
+				rebuild = true
+				break
+	if rebuild:
+		for old in _animal_agents:
+			if is_instance_valid(old):
+				old.stop_visit()
+				old.set_process(false)
+				old.queue_free()
+		_animal_agents.clear()
+		for species in ResidentManager.residents:
+			_spawn_cat_agent(species)
+
+	var nearby := {}
+	for agent in _animal_agents:
+		if not agent.is_processing():
+			agent.check_reservation()
+			continue
+		if not agent.can_greet():
+			continue
+		var bucket := Vector2i((agent.position / agent.GREET_RADIUS).floor())
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				var key := bucket + Vector2i(x, y)
+				if nearby.has(key) and agent.greet(nearby[key]):
+					nearby.erase(key)
+					break
+			if not agent.can_greet():
+				break
+		if agent.can_greet():
+			nearby[bucket] = agent
+
+
 func _setup_astar() -> void:
 	_astar.region = Rect2i(0, 0, TownMapLayout.WORLD_SIZE, TownMapLayout.WORLD_SIZE)
 	_astar.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_NEVER
@@ -363,7 +416,7 @@ func _setup_astar() -> void:
 		if not is_instance_valid(ag):
 			_animal_agents.remove_at(i)
 		else:
-			ag.set("walkable_cells", _road_list)
+			ag.refresh_roads(_road_list)
 
 
 func _spawn_ambient_props() -> void:
@@ -927,6 +980,7 @@ func _connect_signals() -> void:
 	MiniGameBridge.shift_settled.connect(_on_shift_settled)
 	EconomyManager.resources_changed.connect(_refresh_resource_hud)
 	ResidentManager.resident_added.connect(_on_resident_added)
+	ResidentManager.manual_assignment_changed.connect(_check_reservations)
 	GameManager.toast_requested.connect(_show_toast)
 	GameManager.fever_updated.connect(_on_fever_updated)
 	GameManager.shop_level_changed.connect(_on_shop_level_changed)
@@ -1499,6 +1553,7 @@ func _on_world_tapped(world_pos: Vector2) -> void:
 			animal = candidate
 	if animal != null and animal.resident != null:
 		_journey.show_resident(animal)
+		animal.check_reservation()
 		return
 
 	if hit != null:
