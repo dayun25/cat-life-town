@@ -8,11 +8,11 @@
 
 | 适用设备 | 版本与下载链接 | 首次启动方式 |
 | :--- | :--- | :--- |
-| **Android 手机** | [CatLifeTown-v1.0.4-Android.apk](https://github.com/dayun25/cat-life-town/releases/download/v1.0.4/CatLifeTown-v1.0.4-Android.apk) | 下载安装 APK（纯本地离线，自动存档，竖屏 9:16 原生触控） |
+| **Android 手机** | [CatLifeTown-v1.0.5-Android.apk](https://github.com/dayun25/cat-life-town/releases/download/v1.0.5/CatLifeTown-v1.0.5-Android.apk) | 下载安装 APK（纯本地离线，自动存档，竖屏 9:16 原生触控） |
 | **Windows 电脑** | [CatLifeTown-v1.0.0-Windows-x64.zip](https://github.com/dayun25/cat-life-town/releases/download/v1.0.0/CatLifeTown-v1.0.0-Windows-x64.zip) | 全部解压缩 → 双击 `CatLifeTown.exe` 即可游玩 |
 | **macOS 电脑（M 系列 / Intel 通用）** | [CatLifeTown-v1.0.0-macOS-Universal.zip](https://github.com/dayun25/cat-life-town/releases/download/v1.0.0/CatLifeTown-v1.0.0-macOS-Universal.zip) | 解压后右键 `首次点我启动猫咪生活小镇.command` 点「打开」，之后拖入应用程序随时秒开 |
 
-**Android v1.0.4 安装提示**　v1.0.3 和 v1.0.1 可直接覆盖更新，无需卸载。原 v1.0.0 使用临时调试签名，无法直接覆盖安装。旧试玩应用可与正式版共存，存档独立。请保留旧应用，卸载会清除本地进度。手机网络较慢时，在[下载页](https://dayun25.github.io/cat-life-town/#android-download)选择分段下载，保持页面打开，校验完成后点保存。
+**Android v1.0.5 安装提示**　v1.0.4、v1.0.3 和 v1.0.1 可直接覆盖更新，无需卸载。原 v1.0.0 使用临时调试签名，无法直接覆盖安装。旧试玩应用可与正式版共存，存档独立。请保留旧应用，卸载会清除本地进度。手机网络较慢时，在[下载页](https://dayun25.github.io/cat-life-town/#android-download)选择分段下载，保持页面打开，校验完成后点保存。
 
 ## 当前已确认的核心决策
 

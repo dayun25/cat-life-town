@@ -9,7 +9,7 @@
   <meta property="og:title" content="猫咪生活小镇 Cat Life Town — 2.5D 暖绘本风治愈小镇经营" />
   <meta property="og:description" content="48×48 六阶海滨大世界，6 家特色店铺手操营业，养猫开店建海港。支持多源自动测速加速下载。" />
   <meta property="og:image" content="./assets/textures/species/cat_orange.png" />
-  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg?v=harbor" />
   <style>
     :root {
       --bg: #FAF4E8;
@@ -75,8 +75,7 @@
     }
     .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; font-size: 16.5px; }
     .brand-avatar {
-      width: 38px; height: 38px; border-radius: 50%; object-fit: contain;
-      background: #FFF6E4; border: 2px solid var(--ink); padding: 2px;
+      width: 38px; height: 38px; border-radius: 22%; object-fit: contain;
       box-shadow: 0 2px 8px rgba(59, 40, 27, 0.14);
     }
     .version-pill {
@@ -469,9 +468,9 @@
   <header class="site-header">
     <div class="container header-inner">
       <a href="#top" class="brand">
-        <img class="brand-avatar" src="./assets/textures/species/cat_orange.png" alt="猫咪生活小镇" width="38" height="38" />
+        <img class="brand-avatar" src="./icon.svg?v=harbor" alt="" width="38" height="38" />
         <span>猫咪生活小镇</span>
-        <span class="version-pill" id="header-version">v1.0.4</span>
+        <span class="version-pill" id="header-version">v1.0.5</span>
       </a>
 
       <nav class="nav-links" aria-label="主导航">
@@ -520,7 +519,7 @@
           <div class="hero-meta-row">
             <span id="hero-detected-os">正在识别当前设备…</span>
             <span>·</span>
-            <span id="hero-version-meta">最新版本 v1.0.4</span>
+            <span id="hero-version-meta">最新版本 v1.0.5</span>
             <span>·</span>
             <span>Godot 4.8 · 纯离线本地存档</span>
           </div>
@@ -599,22 +598,22 @@
 
         <article class="android-download" id="android-download">
           <div>
-            <h3>Android 正式版 v1.0.4</h3>
-            <p>从主城右上角「菜单」进入「港湾餐车」。每天最多交两单，集满六枚印章有额外奖励，隔天不清零。<br>已安装 v1.0.3 或 v1.0.1 的玩家可直接更新，请勿卸载。<br><strong>旧版用户请注意</strong>　v1.0.0 的签名不同，无法直接覆盖。旧试玩版可共存，存档不互通。请保留旧应用，卸载会清除本地进度。</p>
+            <h3>Android 正式版 v1.0.5</h3>
+            <p>点街上的居民，选择「听故事」。好感 Lv.1、3、5 解锁新章节，第一章的选择会改变结局。升级店铺和生产建筑，还能看到新外观。<br>已安装 v1.0.4、v1.0.3 或 v1.0.1 的玩家可直接更新，请勿卸载。<br><strong>旧版用户请注意</strong>　v1.0.0 的签名不同，无法直接覆盖。旧试玩版可共存，存档不互通。请保留旧应用，卸载会清除本地进度。</p>
           </div>
           <div class="android-actions">
             <button type="button" class="btn btn-primary" id="android-parallel" style="display:none">分段下载 APK</button>
-            <a class="btn btn-secondary" id="android-file" data-bytes="" data-sha="" download="CatLifeTown-v1.0.4-Android.apk" href="./downloads/CatLifeTown-v1.0.4-Android.apk">本站直接下载</a>
+            <a class="btn btn-secondary" id="android-file" data-bytes="" data-sha="" download="CatLifeTown-v1.0.5-Android.apk" href="./downloads/CatLifeTown-v1.0.5-Android.apk">本站直接下载</a>
           </div>
           <div class="android-status">
             <progress id="android-progress" hidden aria-label="安装包下载进度"></progress>
             <p id="android-message" role="status">直接下载较慢时，可选择其他线路下载同一安装包。</p>
           </div>
           <p class="android-links">
-            <a id="android-source" href="./downloads/CatLifeTown-v1.0.4-Android.apk">按下方线路下载</a>
-            <a href="https://github.com/dayun25/cat-life-town/releases/download/v1.0.4/CatLifeTown-v1.0.4-Android.apk">GitHub 原站</a>
-            <a href="https://ghfast.top/https://github.com/dayun25/cat-life-town/releases/download/v1.0.4/CatLifeTown-v1.0.4-Android.apk" rel="noreferrer">ghfast 第三方镜像</a>
-            <a href="https://github.com/dayun25/cat-life-town/releases/tag/v1.0.4">版本说明与校验值</a>
+            <a id="android-source" href="./downloads/CatLifeTown-v1.0.5-Android.apk">按下方线路下载</a>
+            <a href="https://github.com/dayun25/cat-life-town/releases/download/v1.0.5/CatLifeTown-v1.0.5-Android.apk">GitHub 原站</a>
+            <a href="https://ghfast.top/https://github.com/dayun25/cat-life-town/releases/download/v1.0.5/CatLifeTown-v1.0.5-Android.apk" rel="noreferrer">ghfast 第三方镜像</a>
+            <a href="https://github.com/dayun25/cat-life-town/releases/tag/v1.0.5">版本说明与校验值</a>
           </p>
         </article>
 
@@ -944,17 +943,17 @@
 
       const FALLBACK_RELEASES = [
         {
-          tag_name: "v1.0.4",
-          name: "猫咪生活小镇 v1.0.4 · Android",
-          published_at: "2026-12-12T19:00:00Z",
-          html_url: `https://github.com/${REPO}/releases/tag/v1.0.4`,
-          highlights: ["新增港湾餐车。为三位顾客交餐，集满六枚印章额外获得 100 小鱼干和 6 繁荣度。"],
+          tag_name: "v1.0.5",
+          name: "猫咪生活小镇 v1.0.5 · Android",
+          published_at: "2026-12-12T20:30:00Z",
+          html_url: `https://github.com/${REPO}/releases/tag/v1.0.5`,
+          highlights: ["居民会出门散步、遇见邻居，点「听故事」选择剧情分支。10 种建筑新增四级外观，桌面换上橘猫船长图标。"],
           assets: [{
-            name: "CatLifeTown-v1.0.4-Android.apk",
+            name: "CatLifeTown-v1.0.5-Android.apk",
             size: Number(document.getElementById("android-file").dataset.bytes),
             digest: document.getElementById("android-file").dataset.sha,
-            mirror_url: "./downloads/CatLifeTown-v1.0.4-Android.apk",
-            browser_download_url: `https://github.com/${REPO}/releases/download/v1.0.4/CatLifeTown-v1.0.4-Android.apk`
+            mirror_url: "./downloads/CatLifeTown-v1.0.5-Android.apk",
+            browser_download_url: `https://github.com/${REPO}/releases/download/v1.0.5/CatLifeTown-v1.0.5-Android.apk`
           }]
         },
         {
