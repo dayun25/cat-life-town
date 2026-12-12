@@ -447,7 +447,7 @@ func _test_grooming_shop_resume() -> void:
 	_push_touch(0, spot0_global, true)
 	_push_drag(0, spot1_global, spot1_global - spot0_global)
 	_push_key(KEY_SPACE, true)
-	await _frames(2)
+	# push_input 同步派发。立即模拟中断，避免自动轻扫先完成打湿并正常清除拖拽。
 	_check(stage._is_dragging and stage._key_sweeping and stage._clean_pct > 0.0, "Grooming starts touch drag + key sweep with progress")
 
 	# 后台失焦 + 模拟暂停树
