@@ -2,9 +2,9 @@
 
 接续开发请先读 [项目协作提示词](AGENTS.md)。Orca 默认分工、主控验收方式和[两轮同题实测记录](docs/orca-evaluation.md)已随项目保存。
 
-**2026-12-13**　Android 统一按正式版本号发布。v1.0.3 改进后台保存、六店暂停与恢复、交互和音频，修复离线重复结算。七个隔离场景共 1077 项检查（含独立重启），另有 4 项发布脚本检查。详见[验收清单](docs/launch-readiness-master-checklist.md)。后台测试只用无窗口模式，勿打断用户操作。
+**2026-12-13**　Android 统一按正式版本号发布。v1.0.4 新增港湾餐车、跨日集章与订单存档保护。九个隔离场景共 1388 项检查（含独立重启），另有 4 项发布脚本检查。详见[验收清单](docs/launch-readiness-master-checklist.md)。后台测试只用无窗口模式，勿打断用户操作。
 
-## v1.0.3 之后的开发进度
+## v1.0.4 港湾餐车
 
 从主城右上角「菜单」进入「港湾餐车」。每天最多交两单，每种餐限一次。交餐消耗真实库存，每单盖一枚章，集满六枚时额外获得 100 小鱼干和 6 繁荣度，随后从零开始。缺席保留印章。餐车与灯塔夜市任务分别结算。
 
@@ -50,5 +50,5 @@ python tests/run_ci.py --godot godot
 版本使用 `v主.次.修订` 标签。主分支为 `main`。仅经用户授权发布。仓库变量 `ANDROID_SIGNING_MODE=local` 时，标签工作流在回归通过后只输出待签名 APK。工作流产物不能直接分发。
 
 1. 在 GitHub Actions 核对标签提交和产物 SHA-256，下载并解压对应的 `unsigned-cat-life-town-*` 到独立目录。签名机配置 JDK 21、Android Build Tools 36.1.0、Python 3.12+ 和 Git。
-2. 使用签名机原 Windows 账户执行 `pwsh -File scripts/sign_android_release.ps1 -Tag v1.0.3 -ArtifactDir <目录>`，按本次发布替换版本。脚本核对提交、包名、版本、签名和对齐后生成 signed 目录。密钥在本地用户目录，口令由 Windows DPAPI 保护。迁移电脑前需单独安全备份密钥和可恢复的口令，仓库不能恢复密钥。
+2. 使用签名机原 Windows 账户执行 `pwsh -File scripts/sign_android_release.ps1 -Tag v1.0.4 -ArtifactDir <目录>`，按本次发布替换版本。脚本核对提交、包名、版本、签名和对齐后生成 signed 目录。密钥在本地用户目录，口令由 Windows DPAPI 保护。迁移电脑前需单独安全备份密钥和可恢复的口令，仓库不能恢复密钥。
 3. 核对 versionCode 高于历史版本。只上传 signed 目录中的 APK、SHA256SUMS.txt 和 release-manifest.json 到同名正式 Release。发布后在 main 运行 deploy-pages.yml，再从 Pages 回下载核对 SHA-256。不要上传私钥、口令或未签名产物。
