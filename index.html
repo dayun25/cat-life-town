@@ -141,6 +141,12 @@
     .preview-download div { flex: 1 1 310px; }
     .preview-download h3 { margin: 0 0 4px; font-size: 20px; }
     .preview-download p { margin: 0; font-size: 14px; color: var(--ink-secondary); }
+    .preview-download .preview-actions { display: flex; flex-wrap: wrap; gap: 12px; flex: 1 1 100%; }
+    .preview-download .preview-status { flex: 1 1 100%; }
+    .preview-download progress { width: 100%; accent-color: var(--accent); }
+    .preview-download .preview-links { display: flex; gap: 10px 18px; flex-wrap: wrap; flex: 1 1 100%; }
+    .preview-links a { text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+    @media (max-width: 520px) { .preview-actions .btn { width: 100%; } }
     .hero-meta-row {
       display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
       font-size: 13px; color: var(--ink-muted); font-weight: 600;
@@ -592,7 +598,19 @@
             <h3>Android 试玩版 4 · 1.0-preview.4</h3>
             <p>体验海港新手引导、三档存档和六家店的触控更新。可与正式版共存，存档独立。</p>
           </div>
-          <a class="btn btn-primary" download href="./downloads/CatLifeTown-1.0-preview.4-Android.apk">下载试玩 APK · 78 MiB</a>
+          <div class="preview-actions">
+            <button type="button" class="btn btn-primary" id="preview-parallel" style="display:none">分段下载试玩 APK · 78 MiB</button>
+            <a class="btn btn-secondary" id="preview-file" download="CatLifeTown-1.0-preview.4-Android.apk" href="./downloads/CatLifeTown-1.0-preview.4-Android.apk">本站直接下载</a>
+          </div>
+          <div class="preview-status">
+            <progress id="preview-progress" hidden aria-label="试玩包下载进度"></progress>
+            <p id="preview-message" role="status">直接下载较慢时，可选择其他线路下载同一试玩包。</p>
+          </div>
+          <p class="preview-links">
+            <a href="https://github.com/dayun25/cat-life-town/releases/download/android-preview-4/CatLifeTown-1.0-preview.4-Android.apk">GitHub 原站</a>
+            <a href="https://ghfast.top/https://github.com/dayun25/cat-life-town/releases/download/android-preview-4/CatLifeTown-1.0-preview.4-Android.apk" rel="noreferrer">ghfast 第三方镜像</a>
+            <a href="https://github.com/dayun25/cat-life-town/releases/tag/android-preview-4">版本说明与校验值</a>
+          </p>
         </article>
 
         <!-- Mirror Acceleration Switcher -->
@@ -1022,6 +1040,103 @@
         try { document.execCommand("copy"); showToast(okMsg); } catch (_) { showToast("复制失败，请手动复制"); }
         ta.remove();
       }
+
+      // Keep the preview separate from the stable release and its mirror selector.
+      function setupPreviewDownload() {
+        const direct = document.getElementById("preview-file");
+        const button = document.getElementById("preview-parallel");
+        const message = document.getElementById("preview-message");
+        const progress = document.getElementById("preview-progress");
+        const size = 81803511;
+        const expected = "64df8c39851ef8a5ab7100953b4a8b751056626b9c448be5710f87214a4ed76d";
+        const block = 1024 * 1024;
+        const parts = new Array(Math.ceil(size / block));
+        let loaded = 0, running = false, savedUrl;
+        direct.addEventListener("click", () => {
+          if (!running) message.textContent = "请在浏览器的下载列表查看进度。若速度很慢，可暂停原任务后换一条线路。";
+        });
+        if (!window.crypto?.subtle || !window.AbortController || !window.fetch) return;
+        button.style.display = "";
+        message.textContent = "网络慢时可用分段下载。请保持本页打开，完成校验后点保存。";
+        progress.max = size;
+
+        async function getPart(index) {
+          const start = index * block, end = Math.min(start + block, size) - 1;
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 120000);
+          try {
+            const response = await fetch(direct.href, {
+              headers: { Range: `bytes=${start}-${end}` }, signal: controller.signal
+            });
+            if (response.status !== 206 ||
+                response.headers.get("Content-Range") !== `bytes ${start}-${end}/${size}`) {
+              controller.abort();
+              return false;
+            }
+            const bytes = await response.arrayBuffer();
+            if (bytes.byteLength !== end - start + 1) return false;
+            parts[index] = bytes;
+            loaded += bytes.byteLength;
+            progress.value = loaded;
+            message.textContent = `已下载 ${(loaded / 1048576).toFixed(1)} / 78 MiB，请保持页面打开。`;
+            return true;
+          } catch {
+            return false;
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+
+        button.addEventListener("click", async () => {
+          if (running) return;
+          if (savedUrl) {
+            const link = document.createElement("a");
+            link.href = savedUrl;
+            link.download = direct.download;
+            link.click();
+            return;
+          }
+          running = true;
+          button.disabled = true;
+          button.textContent = "正在分段下载…";
+          progress.hidden = false;
+          progress.value = loaded;
+          message.textContent = "正在连接本站，请保持页面打开。";
+          let next = 0, failed = false;
+          async function worker() {
+            while (!failed && next < parts.length) {
+              const i = next++;
+              if (!parts[i] && !await getPart(i) && !await getPart(i)) failed = true;
+            }
+          }
+          try {
+            await Promise.all(Array.from({ length: 4 }, worker));
+            if (failed || loaded !== size) {
+              message.textContent = "连接中断。已完成的分段保留在本页，可继续下载或换用下方线路。";
+              button.textContent = "继续分段下载";
+              return;
+            }
+            message.textContent = "正在校验安装包…";
+            const apk = new Blob(parts, { type: "application/vnd.android.package-archive" });
+            const hash = await crypto.subtle.digest("SHA-256", await apk.arrayBuffer());
+            const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+            if (digest !== expected) throw Error("Preview checksum mismatch");
+            savedUrl = URL.createObjectURL(apk);
+            parts.fill(null);
+            message.textContent = "SHA-256 校验通过。请点保存，将安装包存到手机。";
+            button.textContent = "保存试玩 APK";
+          } catch {
+            parts.fill(null);
+            loaded = progress.value = 0;
+            message.textContent = "未能完成文件校验。请重新下载或改用 GitHub 原站。";
+            button.textContent = "重新分段下载";
+          } finally {
+            running = false;
+            button.disabled = false;
+          }
+        });
+      }
+      setupPreviewDownload();
 
       // Interactive Hero Stage
       const stageEl = document.getElementById("town-stage");
