@@ -25,6 +25,8 @@ concurrency:
 
 jobs:
   build-and-deploy:
+    # Preview tags contain the previous page. Deploy the verified link from main.
+    if: github.event_name != 'release' || !github.event.release.prerelease
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -163,9 +165,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # Keep the previous URL available for cached pages and ongoing downloads.
           apk=CatLifeTown-1.0-preview.4-Android.apk
           gh release download android-preview-4 --pattern "$apk" --dir _site/downloads
           echo "64df8c39851ef8a5ab7100953b4a8b751056626b9c448be5710f87214a4ed76d  _site/downloads/$apk" | sha256sum --check
+          apk=CatLifeTown-1.0-preview.5-Android.apk
+          gh release download android-preview-5 --pattern "$apk" --dir _site/downloads
+          echo "775361cce76238761b18696d6762d99ac347af2752ab8719da5d791c3fd7312a  _site/downloads/$apk" | sha256sum --check
           grep -Fq "./downloads/$apk" _site/index.html
 
       - name: Setup GitHub Pages

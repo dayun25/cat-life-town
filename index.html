@@ -600,21 +600,21 @@
 
         <article class="preview-download" id="android-preview">
           <div>
-            <h3>Android 试玩版 4 · 1.0-preview.4</h3>
-            <p>体验海港新手引导、三档存档和六家店的触控更新。可与正式版共存，存档独立。</p>
+            <h3>Android 试玩版 5 · 1.0-preview.5</h3>
+            <p>新增水面流光，改善夜间店名显示，修复分店派驻和烧烤扣料。已装试玩版 4 可直接覆盖安装，请勿先卸载。</p>
           </div>
           <div class="preview-actions">
             <button type="button" class="btn btn-primary" id="preview-parallel" style="display:none">分段下载试玩 APK · 78 MiB</button>
-            <a class="btn btn-secondary" id="preview-file" download="CatLifeTown-1.0-preview.4-Android.apk" href="./downloads/CatLifeTown-1.0-preview.4-Android.apk">本站直接下载</a>
+            <a class="btn btn-secondary" id="preview-file" download="CatLifeTown-1.0-preview.5-Android.apk" href="./downloads/CatLifeTown-1.0-preview.5-Android.apk">本站直接下载</a>
           </div>
           <div class="preview-status">
             <progress id="preview-progress" hidden aria-label="试玩包下载进度"></progress>
             <p id="preview-message" role="status">直接下载较慢时，可选择其他线路下载同一试玩包。</p>
           </div>
           <p class="preview-links">
-            <a href="https://github.com/dayun25/cat-life-town/releases/download/android-preview-4/CatLifeTown-1.0-preview.4-Android.apk">GitHub 原站</a>
-            <a href="https://ghfast.top/https://github.com/dayun25/cat-life-town/releases/download/android-preview-4/CatLifeTown-1.0-preview.4-Android.apk" rel="noreferrer">ghfast 第三方镜像</a>
-            <a href="https://github.com/dayun25/cat-life-town/releases/tag/android-preview-4">版本说明与校验值</a>
+            <a href="https://github.com/dayun25/cat-life-town/releases/download/android-preview-5/CatLifeTown-1.0-preview.5-Android.apk">GitHub 原站</a>
+            <a href="https://ghfast.top/https://github.com/dayun25/cat-life-town/releases/download/android-preview-5/CatLifeTown-1.0-preview.5-Android.apk" rel="noreferrer">ghfast 第三方镜像</a>
+            <a href="https://github.com/dayun25/cat-life-town/releases/tag/android-preview-5">版本说明与校验值</a>
           </p>
         </article>
 
@@ -1052,8 +1052,8 @@
         const button = document.getElementById("preview-parallel");
         const message = document.getElementById("preview-message");
         const progress = document.getElementById("preview-progress");
-        const size = 81803511;
-        const expected = "64df8c39851ef8a5ab7100953b4a8b751056626b9c448be5710f87214a4ed76d";
+        const size = 81815799;
+        const expected = "775361cce76238761b18696d6762d99ac347af2752ab8719da5d791c3fd7312a";
         const block = 1024 * 1024;
         const parts = new Array(Math.ceil(size / block));
         let loaded = 0, running = false, savedUrl;
