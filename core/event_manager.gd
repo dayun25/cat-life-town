@@ -160,7 +160,7 @@ func consume_vip_challenge_reward(building_id: String, stars: int, base_coins: i
 		"bonus_reputation": 0,
 		"message": "",
 	}
-	if building_id.is_empty():
+	if building_id.is_empty() or stars < 2:
 		return empty_res
 	if not is_event_active() or str(_active_event.get("id", "")) != EVENT_VIP_VISIT:
 		return empty_res
@@ -312,7 +312,7 @@ func _build_event_payload(event_id: String, target_shop_id: String) -> Dictionar
 		EVENT_RAINY_RARE_STRAY:
 			return {
 				"id": EVENT_RAINY_RARE_STRAY,
-				"title": "🌧 雨天奇遇：稀有性格流浪猫正在街角徘徊！",
+				"title": "🌧 雨天奇遇：稀有花色的小猫正在街角徘徊！",
 				"duration_sec": RAINY_STRAY_DURATION_SEC,
 				"remaining_sec": RAINY_STRAY_DURATION_SEC,
 				"income_multiplier": 1.0,
@@ -360,7 +360,7 @@ func _sanitize_saved_event(raw: Dictionary) -> Dictionary:
 	elif eid == EVENT_SEAFOOD_FESTIVAL and title.is_empty():
 		title = "🎉 海滨鱼干节！全城店铺收益 ×2"
 	elif eid == EVENT_RAINY_RARE_STRAY and title.is_empty():
-		title = "🌧 雨天奇遇：稀有性格流浪猫正在街角徘徊！"
+		title = "🌧 雨天奇遇：稀有花色的小猫正在街角徘徊！"
 
 	return {
 		"id": eid,
@@ -380,7 +380,7 @@ func _pick_random_placed_vip_shop() -> String:
 	if GameManager != null:
 		for entry in GameManager.placed_buildings:
 			var bid: String = str(entry.get("building_id", ""))
-			if PLAYABLE_VIP_SHOPS.has(bid) and not placed_playable.has(bid):
+			if (PLAYABLE_VIP_SHOPS.has(bid) or PackLoader.shop_features(bid).get("vip", false)) and not placed_playable.has(bid):
 				placed_playable.append(bid)
 	if not placed_playable.is_empty():
 		return placed_playable[randi() % placed_playable.size()]

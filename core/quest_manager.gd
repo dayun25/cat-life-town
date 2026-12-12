@@ -24,16 +24,6 @@ const MAYOR_RANK_TITLES: Array[String] = [
 
 const DAILY_CHEST_REWARD_COINS: int = 200
 const DAILY_CHEST_REWARD_FAME: int = 30
-const INITIAL_RESIDENT_COUNT: int = 3
-
-const STARTER_PLACEMENTS: Dictionary = {
-	"producer_pier": Vector2i(15, 31),
-	"shop_cat_meal": Vector2i(17, 20),
-	"shop_grooming": Vector2i(27, 20),
-	"shop_grilled_fish": Vector2i(18, 25),
-	"decor_cat_tree": Vector2i(26, 25),
-}
-
 const MAIN_MILESTONES: Array[Dictionary] = [
 	{
 		"id": "ms_01_first_shop",
@@ -124,6 +114,41 @@ const MAIN_MILESTONES: Array[Dictionary] = [
 		"target": 400,
 		"reward_coins": 500,
 		"reward_fame": 80,
+	},
+	{
+		"id": "ms_11_warm_spring", "title": "陪水豚泡一次暖汤",
+		"hint": "开通温泉谷，建一座温泉屋，完成一次柚子浴。",
+		"metric": "onsen_games", "target": 1, "reward_coins": 260, "reward_fame": 55,
+	},
+	{
+		"id": "ms_12_north", "title": "在北坡和居民野餐",
+		"hint": "在扩建面板开放北坡，给风车下的居民带一份南瓜。",
+		"metric": "north_picnic", "target": 1, "reward_coins": 250, "reward_fame": 55,
+	},
+	{
+		"id": "ms_13_beacon", "title": "点亮南岬夜市",
+		"hint": "繁荣达到 650 后解锁南岬灯塔，在夜晚完成一场营业。",
+		"metric": "night_market", "target": 1, "reward_coins": 300, "reward_fame": 65,
+	},
+	{
+		"id": "ms_14_neighbors", "title": "认识全部六种猫",
+		"hint": "在洗护屋救助不同花色的小猫，雨天更容易遇到稀有花色。",
+		"metric": "cat_species_count", "target": 6, "reward_coins": 310, "reward_fame": 65,
+	},
+	{
+		"id": "ms_15_fame_920", "title": "小镇来信",
+		"hint": "让小镇繁荣度达到 920，给准备去神社旅行的猫咪写封回信。",
+		"metric": "fame_total", "target": 920, "reward_coins": 320, "reward_fame": 70,
+	},
+	{
+		"id": "ms_16_sakura", "title": "樱花树下的合照",
+		"hint": "繁荣度达到 1250 后开放樱花神社，带领养的小猫去拍一张照。",
+		"metric": "shrine_photo", "target": 1, "reward_coins": 360, "reward_fame": 85,
+	},
+	{
+		"id": "ms_17_master", "title": "海港十级镇长",
+		"hint": "继续照顾居民、研究菜品、完成每日委托，繁荣度达到 1650。",
+		"metric": "fame_total", "target": 1650, "reward_coins": 500, "reward_fame": 100,
 	},
 ]
 
@@ -249,13 +274,14 @@ var _last_fame: int = 0
 var _is_loading: bool = false
 var _is_granting_reward: bool = false
 var _notified_milestone_ids: Dictionary = {} # milestone_id -> true
-var _starter_seen: Dictionary = {} # building_id -> true
+var last_rollover: Dictionary = {}
 
 var _stats: Dictionary = {
 	"shop_games_completed": 0,
 	"fishing_games_completed": 0,
 	"dog_bbq_games_completed": 0,
 	"dog_bbq_built": 0,
+	"onsen_games": 0, "north_picnic": 0, "night_market": 0, "shrine_photo": 0,
 	"staff_assigned_ever": 0,
 	"residents_rescued": 0,
 	"buildings_built": 0,
@@ -274,15 +300,29 @@ func _ready() -> void:
 	_connect_autoload_signals()
 
 
+func reset_town() -> void:
+	for key in _stats:
+		_stats[key] = 0
+	current_day = 1
+	current_milestone_index = 0
+	claimed_milestone_ids.clear()
+	_notified_milestone_ids.clear()
+	last_rollover.clear()
+	daily_chest_claimed = false
+	_generate_daily_orders(1)
+	set_loading_state(false)
+
+
 func _connect_autoload_signals() -> void:
+	EconomyManager.coins_received.connect(_on_coins_received)
 	if not EconomyManager.resources_changed.is_connected(_on_resources_changed):
 		EconomyManager.resources_changed.connect(_on_resources_changed)
 	if not MiniGameBridge.minigame_completed.is_connected(_on_minigame_completed):
 		MiniGameBridge.minigame_completed.connect(_on_minigame_completed)
-	if not ResidentManager.resident_added.is_connected(_on_resident_added):
-		ResidentManager.resident_added.connect(_on_resident_added)
-	if not ResidentManager.staff_assignments_changed.is_connected(_on_staff_assignments_changed):
-		ResidentManager.staff_assignments_changed.connect(_on_staff_assignments_changed)
+	if not ResidentManager.cat_rescued.is_connected(_on_resident_added):
+		ResidentManager.cat_rescued.connect(_on_resident_added)
+	if not ResidentManager.manual_assignment_changed.is_connected(_on_staff_assignments_changed):
+		ResidentManager.manual_assignment_changed.connect(_on_staff_assignments_changed)
 	if not GameManager.building_registered.is_connected(_on_building_registered):
 		GameManager.building_registered.connect(_on_building_registered)
 	if not GameManager.shop_level_changed.is_connected(_on_shop_level_changed):
@@ -405,10 +445,30 @@ func refresh_daily_orders_for_day(day_num: int, force: bool = false) -> void:
 	var safe_day: int = maxi(1, day_num)
 	if not force and safe_day == current_day and daily_orders.size() == 3:
 		return
+	if current_day < safe_day:
+		_settle_unclaimed_orders()
 	current_day = safe_day
 	daily_chest_claimed = false
 	_generate_daily_orders(safe_day)
 	quests_updated.emit()
+
+
+func _settle_unclaimed_orders() -> void:
+	var coins := 0
+	var fame := 0
+	for i in range(daily_orders.size()):
+		if can_claim_daily_order(i):
+			daily_orders[i]["claimed"] = true
+			coins += int(daily_orders[i]["reward_coins"])
+			fame += int(daily_orders[i]["reward_fame"])
+	if can_claim_daily_bonus_chest():
+		daily_chest_claimed = true
+		coins += DAILY_CHEST_REWARD_COINS
+		fame += DAILY_CHEST_REWARD_FAME
+	last_rollover = {"day": current_day, "coins": coins, "fame": fame}
+	if coins > 0 or fame > 0:
+		_grant_reward(coins, fame)
+		GameManager.show_toast("昨日未领奖励已送达：+%d 小鱼干，+%d 繁荣度" % [coins, fame])
 
 
 func get_daily_orders() -> Array[Dictionary]:
@@ -545,6 +605,7 @@ func to_dict() -> Dictionary:
 		"daily_chest_claimed": daily_chest_claimed,
 		"daily_orders": orders_copy,
 		"stats": _stats.duplicate(),
+		"last_rollover": last_rollover.duplicate(),
 	}
 
 
@@ -559,6 +620,7 @@ func apply_dict(data: Dictionary) -> void:
 		quests_updated.emit()
 		return
 
+	last_rollover = data.get("last_rollover", {}) if data.get("last_rollover") is Dictionary else {}
 	current_day = maxi(1, int(data.get("current_day", 1)))
 	current_milestone_index = clampi(int(data.get("current_milestone_index", 0)), 0, MAIN_MILESTONES.size())
 	daily_chest_claimed = bool(data.get("daily_chest_claimed", false))
@@ -630,6 +692,8 @@ func _generate_daily_orders(day_num: int) -> void:
 	var town_pool_size: int = DAILY_SLOT_TOWN.size() - 1
 	var town_idx: int = 1 + ((day_num - 2) % maxi(1, town_pool_size))
 	var town_tpl: Dictionary = DAILY_SLOT_TOWN[town_idx]
+	if town_tpl["metric"] == "shop_upgrades" and not _has_upgrade_target():
+		town_tpl = DAILY_SLOT_TOWN[3]
 
 	# 若经济槽抽到了收获鲜鱼而手操槽抽到钓鱼，完全互补；确保 3 单 metric 不重复
 	if str(town_tpl["metric"]) == str(eco_tpl["metric"]) or str(town_tpl["metric"]) == str(play_tpl["metric"]):
@@ -642,6 +706,23 @@ func _generate_daily_orders(day_num: int) -> void:
 	daily_orders.append(_clone_order_template(eco_tpl))
 	daily_orders.append(_clone_order_template(play_tpl))
 	daily_orders.append(_clone_order_template(town_tpl))
+
+
+func _has_upgrade_target() -> bool:
+	for placement in GameManager.placed_buildings:
+		if GameManager.get_upgrade_cost(placement["instance_id"]) >= 0:
+			return true
+	return false
+
+
+func refresh_available_orders() -> void:
+	if _is_loading or _has_upgrade_target():
+		return
+	for index in range(daily_orders.size()):
+		var order := daily_orders[index]
+		if order.metric == "shop_upgrades" and not order.claimed and order.progress < order.target:
+			daily_orders[index] = _clone_order_template(DAILY_SLOT_TOWN[3])
+			quests_updated.emit()
 
 
 func _clone_order_template(tpl: Dictionary) -> Dictionary:
@@ -661,7 +742,7 @@ func _clone_order_template(tpl: Dictionary) -> Dictionary:
 func _grant_reward(coins: int, fame: int) -> void:
 	_is_granting_reward = true
 	if coins > 0:
-		EconomyManager.add_coins(coins)
+		EconomyManager.add_coins(coins, "reward")
 	if fame > 0:
 		EconomyManager.add_fame(fame)
 	_is_granting_reward = false
@@ -694,8 +775,9 @@ func _evaluate_milestone_progress(metric: String) -> int:
 		"fishing_games":
 			return int(_stats["fishing_games_completed"])
 		"residents_rescued":
-			var extra_residents: int = maxi(0, ResidentManager.residents.size() - INITIAL_RESIDENT_COUNT)
-			return maxi(int(_stats["residents_rescued"]), extra_residents)
+			return int(_stats["residents_rescued"])
+		"onsen_games", "north_picnic", "night_market", "shrine_photo":
+			return int(_stats[metric])
 		"buildings_built":
 			return int(_stats["buildings_built"])
 		"shop_lv2":
@@ -772,8 +854,15 @@ func _check_mayor_rank_change() -> bool:
 # Autoload 信号监听（零耦合自动推进）
 # ---------------------------------------------------------------------------
 
+func _on_coins_received(amount: int, source: String) -> void:
+	if _is_loading or _is_granting_reward or source not in ["income", "offline"]:
+		return
+	_stats["total_coins_earned"] += amount
+	if _advance_daily_metric("coins_earned", amount):
+		quests_updated.emit()
+
+
 func _on_resources_changed(coins: int, fish: int, fame: int) -> void:
-	var delta_coins: int = coins - _last_coins
 	var delta_fish: int = fish - _last_fish
 	var fame_changed: bool = fame != _last_fame
 	_last_coins = coins
@@ -786,10 +875,6 @@ func _on_resources_changed(coins: int, fish: int, fame: int) -> void:
 
 	var dirty: bool = false
 	if not _is_granting_reward:
-		if delta_coins > 0:
-			_stats["total_coins_earned"] = int(_stats["total_coins_earned"]) + delta_coins
-			if _advance_daily_metric("coins_earned", delta_coins):
-				dirty = true
 		if delta_fish > 0:
 			_stats["total_fish_earned"] = int(_stats["total_fish_earned"]) + delta_fish
 			if _advance_daily_metric("fish_earned", delta_fish):
@@ -805,7 +890,7 @@ func _on_resources_changed(coins: int, fish: int, fame: int) -> void:
 
 
 func _on_minigame_completed(result: MiniGameResult) -> void:
-	if _is_loading or result == null or not result.completed:
+	if _is_loading or result == null or not result.completed or not result.full_clear:
 		return
 	var bid: String = result.building_id
 	if bid == "producer_pier":
@@ -814,6 +899,10 @@ func _on_minigame_completed(result: MiniGameResult) -> void:
 	else:
 		_stats["shop_games_completed"] = int(_stats["shop_games_completed"]) + 1
 		_advance_daily_metric("shop_games", 1)
+		if bid == "shop_capybara_onsen":
+			_stats["onsen_games"] += 1
+		if "south_lighthouse" in GameManager.unlocked_districts and TimeWeatherManager.current_phase_id == "night":
+			_stats["night_market"] = 1
 		if bid == "shop_dog_bbq":
 			_stats["dog_bbq_games_completed"] = int(_stats["dog_bbq_games_completed"]) + 1
 	if result.stars >= 3:
@@ -823,8 +912,16 @@ func _on_minigame_completed(result: MiniGameResult) -> void:
 	quests_updated.emit()
 
 
-func _on_resident_added(species: SpeciesData) -> void:
-	if _is_loading or species == null:
+func complete_outing(metric: String) -> void:
+	if metric not in ["north_picnic", "shrine_photo"] or _is_loading:
+		return
+	_stats[metric] = 1
+	_check_milestone_completion_notification()
+	quests_updated.emit()
+
+
+func _on_resident_added(uid: String) -> void:
+	if _is_loading or uid.is_empty():
 		return
 	_stats["residents_rescued"] = int(_stats["residents_rescued"]) + 1
 	_advance_daily_metric("residents_added", 1)
@@ -846,14 +943,9 @@ func _on_building_registered(instance: Dictionary) -> void:
 	if _is_loading:
 		return
 	var bid: String = str(instance.get("building_id", ""))
-	var cell_var: Variant = instance.get("cell", Vector2i(-999, -999))
-	var cell: Vector2i = cell_var as Vector2i if cell_var is Vector2i else Vector2i(-999, -999)
-
-	# 跳过新档首次初始化的 5 处默认初始建筑，避免开局即误触发「建造 1 座新建筑」
-	if STARTER_PLACEMENTS.has(bid) and (STARTER_PLACEMENTS[bid] as Vector2i) == cell and not _starter_seen.has(bid):
-		_starter_seen[bid] = true
+	# 初始建筑与自动解锁的地标由世界加载器登记，不算玩家主动建设。
+	if instance.get("auto_placed", false):
 		return
-
 	_stats["buildings_built"] = int(_stats["buildings_built"]) + 1
 	if bid == "shop_dog_bbq":
 		_stats["dog_bbq_built"] = 1

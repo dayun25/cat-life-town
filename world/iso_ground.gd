@@ -5,6 +5,13 @@ extends Node2D
 const MIN_MAP_SIZE: int = TownMapLayout.WORLD_SIZE
 const MAX_MAP_SIZE: int = TownMapLayout.WORLD_SIZE
 const SCENIC_PAD: int = 8
+const CHUNK_SIZE := 8
+const Batch := preload("res://world/terrain_batch.gd")
+const PAPER := preload("res://world/terrain_paper.gdshader")
+
+var _batch: Batch
+var _fog_by_district: Dictionary = {}
+var _terrain := Node2D.new()
 
 const COLOR_BACKDROP := Color("#C2DCAA")
 const COLOR_OCEAN_BACKDROP := Color("#6AB5D3")
@@ -30,11 +37,11 @@ var unlocked_districts: Array[String] = ["cat_main_street"]
 
 var road_cells: Dictionary = {}
 var water_cells: Dictionary = {}
+var _preview := preload("res://world/build_preview.gd").new()
 var preview_cells: Array[Vector2i] = []
 var preview_valid: bool = true
 
 # 统一暖绘本调色板
-const COLOR_OUTLINE := Color("#4A3525", 0.13)
 const COLOR_GRASS_A := Color("#B5D79D")
 const COLOR_GRASS_B := Color("#AED196")
 const COLOR_TERRACE_A := Color("#C3DC94")
@@ -98,26 +105,35 @@ const COLOR_FENCE_OUTLINE := Color("#4A3525", 0.72)
 
 
 func _ready() -> void:
+	_preview.name = "BuildPreview"
+	_preview.z_index = 10
+	_terrain.name = "Terrain"
+	add_child(_terrain)
+	add_child(_preview)
 	MAP_SIZE = TownMapLayout.WORLD_SIZE
 	_rebuild_terrain_cache()
-	queue_redraw()
+	_build_terrain()
 
 
 func set_map_size(_new_size: int) -> void:
+	if MAP_SIZE == TownMapLayout.WORLD_SIZE:
+		return
 	MAP_SIZE = TownMapLayout.WORLD_SIZE
 	_rebuild_terrain_cache()
-	queue_redraw()
+	_build_terrain()
 
 
 func set_unlocked_districts(districts: Array) -> void:
-	unlocked_districts.clear()
-	unlocked_districts.append("cat_main_street")
-	for entry_var in districts:
-		var dist_id: String = str(entry_var)
-		if not dist_id.is_empty() and not unlocked_districts.has(dist_id):
-			unlocked_districts.append(dist_id)
+	var next: Array[String] = ["cat_main_street"]
+	for entry in districts:
+		var key := str(entry)
+		if not key.is_empty() and not next.has(key):
+			next.append(key)
+	if next == unlocked_districts:
+		return
+	unlocked_districts = next
 	_rebuild_terrain_cache()
-	queue_redraw()
+	_sync_fog()
 
 
 static func get_next_expansion_tier(current_size: int) -> Dictionary:
@@ -172,22 +188,26 @@ func is_cell_buildable(cell: Vector2i) -> bool:
 	return bool(info.get("buildable", false))
 
 
-func set_build_preview(cells: Array[Vector2i], valid: bool) -> void:
-	preview_cells = cells
+func set_build_preview(cells: Array[Vector2i], valid: bool, data: BuildingData = null) -> void:
+	if cells == preview_cells and valid == preview_valid and data == _preview.building:
+		return
+	preview_cells = cells.duplicate()
 	preview_valid = valid
-	queue_redraw()
+	_preview.update_preview(preview_cells, valid, data)
 
 
 func clear_build_preview() -> void:
-	if preview_cells.is_empty():
-		return
-	preview_cells.clear()
-	queue_redraw()
+	if not preview_cells.is_empty():
+		set_build_preview([], false)
+
+
+func preview_contains(point: Vector2) -> bool:
+	return _preview.contains_point(point)
 
 
 func _cell_hash(x: int, y: int, salt: int = 0) -> int:
-	var h: int = (x * 73856093) ^ (y * 19349663) ^ (salt * 83492791)
-	return absi(h)
+	# 避免低位随 x + y 奇偶交替，尤其是成排的水纹、花簇。
+	return absi(hash(Vector3i(x, y, salt)))
 
 
 func _outer_fade_factor(x: int, y: int) -> float:
@@ -218,43 +238,75 @@ func _draw() -> void:
 	var sea_south_w: Vector2 = sea_west + Vector2(-5400.0, 8200.0)
 	draw_colored_polygon(PackedVector2Array([sea_west, sea_east, sea_south_e, sea_south_w]), COLOR_OCEAN_BACKDROP)
 
-	# 2. 严格等距画家顺序（s = x + y 从北至南）绘制外圈远景 + 48×48 三层立体地形
-	var min_coord: int = -SCENIC_PAD
-	var max_coord: int = MAP_SIZE + SCENIC_PAD - 1
-	var min_s: int = min_coord * 2
-	var max_s: int = max_coord * 2
 
-	for s in range(min_s, max_s + 1):
-		var x_start: int = maxi(min_coord, s - max_coord)
-		var x_end: int = mini(max_coord, s - min_coord)
-		for x in range(x_start, x_end + 1):
-			var y: int = s - x
-			var c := Vector2i(x, y)
-			if is_inside_map(c):
-				_draw_map_tile(c)
-			else:
-				_draw_scenic_tile(x, y)
+func _build_terrain() -> void:
+	for old in _terrain.get_children():
+		old.hide()
+		old.queue_free()
+	_fog_by_district.clear()
+	var noise := FastNoiseLite.new()
+	noise.seed = 317
+	noise.frequency = 0.063
+	noise.fractal_octaves = 5
+	var image := noise.get_seamless_image(256, 256)
+	image.generate_mipmaps()
+	var paint := ShaderMaterial.new()
+	paint.shader = PAPER
+	paint.set_shader_parameter("pigment", ImageTexture.create_from_image(image))
 
-	# 3. 未解锁区域暖绘本半透明云雾层（可隐约望见高台、桥梁与灯塔轮廓）
-	for s in range(0, (MAP_SIZE - 1) * 2 + 1):
-		var x_start: int = maxi(0, s - (MAP_SIZE - 1))
-		var x_end: int = mini(MAP_SIZE - 1, s)
-		for x in range(x_start, x_end + 1):
-			var y: int = s - x
-			var c := Vector2i(x, y)
-			if not is_cell_unlocked(c):
-				_draw_locked_cloud_tile(c)
+	# 先按分块的 x+y，再按块内 x+y 排序。所有东、南邻接面仍从后向前覆盖。
+	var side := ceili(float(MAP_SIZE + 2 * SCENIC_PAD) / CHUNK_SIZE)
+	for diagonal in range(2 * side - 1):
+		for cx in range(maxi(0, diagonal - side + 1), mini(diagonal + 1, side)):
+			var corner := Vector2i(cx, diagonal - cx) * CHUNK_SIZE - Vector2i.ONE * SCENIC_PAD
+			_batch = Batch.new()
+			for row in range(2 * CHUNK_SIZE - 1):
+				for dx in range(maxi(0, row - CHUNK_SIZE + 1), mini(row + 1, CHUNK_SIZE)):
+					var cell := corner + Vector2i(dx, row - dx)
+					if is_inside_map(cell):
+						_draw_map_tile(cell)
+					else:
+						_draw_scenic_tile(cell.x, cell.y)
+			_add_mesh(paint)
 
-	# 4. 建造/移动模式高程自适应占地预览高亮
-	if not preview_cells.is_empty():
-		var hl: Color = Color(0.35, 0.85, 0.45, 0.46) if preview_valid else Color(0.95, 0.35, 0.35, 0.46)
-		var border: Color = Color(0.18, 0.62, 0.28, 0.95) if preview_valid else Color(0.85, 0.2, 0.2, 0.95)
-		for pc in preview_cells:
-			var elev: float = TownMapLayout.get_elevation(pc)
-			var center: Vector2 = IsoGrid.grid_to_world_elev(pc, elev)
-			var pts: PackedVector2Array = IsoGrid.diamond_points(center, 0.96)
-			draw_colored_polygon(pts, hl)
-			draw_polyline(pts + PackedVector2Array([pts[0]]), border, 2.6, true)
+	# 先铺完相邻水面，再统一画驳岸的立面和水线，以免水格截断立面。
+	_batch = Batch.new()
+	for cell: Vector2i in water_cells:
+		if TownMapLayout.get_cell_info(cell).type != "pier":
+			_draw_shore(cell)
+	_add_mesh(paint)
+
+	# 云层分区预生成，解锁只切换可见性，不重建静态地形。
+	var fog := {}
+	for x in MAP_SIZE:
+		for y in MAP_SIZE:
+			var cell := Vector2i(x, y)
+			var id := str(TownMapLayout.get_cell_info(cell).district_id)
+			if id == "cat_main_street":
+				continue
+			if not fog.has(id):
+				fog[id] = Batch.new()
+			_batch = fog[id]
+			_draw_locked_cloud_tile(cell)
+	for id in fog:
+		_batch = fog[id]
+		_fog_by_district[id] = _add_mesh(null)
+	_batch = null
+	_sync_fog()
+	queue_redraw()
+
+
+func _add_mesh(paint: Material) -> MeshInstance2D:
+	var instance := MeshInstance2D.new()
+	instance.mesh = _batch.finish()
+	instance.material = paint
+	_terrain.add_child(instance)
+	return instance
+
+
+func _sync_fog() -> void:
+	for id in _fog_by_district:
+		_fog_by_district[id].visible = not unlocked_districts.has(id)
 
 
 func _draw_scenic_tile(x: int, y: int) -> void:
@@ -265,29 +317,27 @@ func _draw_scenic_tile(x: int, y: int) -> void:
 	var bay_north: int = TownMapLayout.get_bay_north(clamped_x)
 
 	if y >= bay_north:
-		var base_col: Color = COLOR_WATER_MID if (x + y) % 2 == 0 else COLOR_WATER_DEEP
-		var col: Color = base_col.lerp(COLOR_OCEAN_BACKDROP, fade)
-		draw_colored_polygon(pts, col)
+		_sea_wash(pts)
 		if fade < 0.72:
 			var h: int = _cell_hash(x, y, 31)
 			if h % 3 == 0:
 				var alpha: float = (1.0 - fade) * 0.34
 				var ox: float = float((h % 20) - 10)
-				draw_line(center + Vector2(ox - 14.0, 2.0), center + Vector2(ox + 14.0, 2.0), Color(1.0, 1.0, 1.0, alpha), 1.8, true)
+				_batch.line(center + Vector2(ox - 14.0, 2.0), center + Vector2(ox + 14.0, 2.0), Color(1.0, 1.0, 1.0, alpha), 1.8)
 		return
 
 	var grass_col: Color
 	if x >= MAP_SIZE and y >= 8:
-		grass_col = COLOR_DOG_A if (x + y) % 2 == 0 else COLOR_DOG_B
+		grass_col = COLOR_DOG_A.lerp(COLOR_DOG_B, 0.48)
 	elif x < 0 and y >= 8:
-		grass_col = COLOR_BAMBOO_A if (x + y) % 2 == 0 else COLOR_BAMBOO_B
+		grass_col = COLOR_BAMBOO_A.lerp(COLOR_BAMBOO_B, 0.48)
 	elif y < 0:
-		grass_col = COLOR_FOREST_A if (x + y) % 2 == 0 else COLOR_FOREST_B
+		grass_col = COLOR_FOREST_A.lerp(COLOR_FOREST_B, 0.48)
 	else:
-		grass_col = COLOR_OUTER_GRASS_A if (x + y) % 2 == 0 else COLOR_OUTER_GRASS_B
+		grass_col = COLOR_OUTER_GRASS_A.lerp(COLOR_OUTER_GRASS_B, 0.48)
 
 	grass_col = grass_col.lerp(COLOR_BACKDROP, fade)
-	draw_colored_polygon(pts, grass_col)
+	_batch.polygon(pts, grass_col)
 
 	var detail_alpha: float = 1.0 - fade * 0.9
 	if detail_alpha > 0.14:
@@ -295,9 +345,9 @@ func _draw_scenic_tile(x: int, y: int) -> void:
 		if h % 3 == 0:
 			var gp: Vector2 = center + Vector2(float((h % 32) - 16), float(((h / 7) % 16) - 8))
 			var tc := Color(COLOR_GRASS_TUFT.r, COLOR_GRASS_TUFT.g, COLOR_GRASS_TUFT.b, COLOR_GRASS_TUFT.a * detail_alpha)
-			draw_line(gp, gp + Vector2(-4.0, -7.0), tc, 1.7, true)
-			draw_line(gp, gp + Vector2(1.0, -9.0), tc, 1.7, true)
-			draw_line(gp, gp + Vector2(5.0, -6.0), tc, 1.7, true)
+			_batch.line(gp, gp + Vector2(-4.0, -7.0), tc, 1.7)
+			_batch.line(gp, gp + Vector2(1.0, -9.0), tc, 1.7)
+			_batch.line(gp, gp + Vector2(5.0, -6.0), tc, 1.7)
 
 
 func _draw_map_tile(cell: Vector2i) -> void:
@@ -323,7 +373,7 @@ func _draw_map_tile(cell: Vector2i) -> void:
 	# 2. 按地貌类型绘制地表材质与手绘细节
 	match ctype:
 		"stairs":
-			_draw_stairs_tile(x, y, center, elev, int(info.get("stage", 2)))
+			_draw_stairs_tile(x, y, center, int(info.get("stage", 2)))
 		"stone_bridge":
 			_draw_water_tile(x, y, center, pts, "water")
 			_draw_stone_bridge_tile(x, y, center)
@@ -353,9 +403,9 @@ func _draw_map_tile(cell: Vector2i) -> void:
 	if elev > 0.0 and ctype != "stairs":
 		var lip_col: Color = Color("#F5B8C8", 0.72) if ctype == "sakura" else Color("#8FB870", 0.72)
 		if elev > TownMapLayout.get_elevation(Vector2i(x, y + 1)) + 0.01:
-			draw_line(pts[3], pts[2], lip_col, 3.2, true)
+			_batch.line(pts[3], pts[2], lip_col, 3.2)
 		if elev > TownMapLayout.get_elevation(Vector2i(x + 1, y)) + 0.01:
-			draw_line(pts[1], pts[2], lip_col.darkened(0.10), 3.2, true)
+			_batch.line(pts[1], pts[2], lip_col.darkened(0.10), 3.2)
 
 
 func _draw_retaining_wall_face(p_a: Vector2, p_b: Vector2, drop_px: float, is_sunlit: bool, ctype: String) -> void:
@@ -364,7 +414,7 @@ func _draw_retaining_wall_face(p_a: Vector2, p_b: Vector2, drop_px: float, is_su
 		base_col = base_col.lerp(Color("#DFCFC4"), 0.22)
 	var b_a: Vector2 = p_a + Vector2(0.0, drop_px)
 	var b_b: Vector2 = p_b + Vector2(0.0, drop_px)
-	draw_colored_polygon(PackedVector2Array([p_a, p_b, b_b, b_a]), base_col)
+	_batch.polygon(PackedVector2Array([p_a, p_b, b_b, b_a]), base_col)
 
 	# 水平石层砌缝（每 12px 一层块石，双层台地自动呈 4 层石垣）
 	var courses: int = maxi(1, int(round(drop_px / 12.0)))
@@ -372,7 +422,7 @@ func _draw_retaining_wall_face(p_a: Vector2, p_b: Vector2, drop_px: float, is_su
 		var frac: float = float(i) / float(courses)
 		var l_a: Vector2 = p_a.lerp(b_a, frac)
 		var l_b: Vector2 = p_b.lerp(b_b, frac)
-		draw_line(l_a, l_b, COLOR_CLIFF_MORTAR, 1.4, true)
+		_batch.line(l_a, l_b, COLOR_CLIFF_MORTAR, 1.4)
 
 	# 错缝竖向石砖接缝
 	var even_offsets := PackedFloat32Array([0.33, 0.68])
@@ -384,13 +434,13 @@ func _draw_retaining_wall_face(p_a: Vector2, p_b: Vector2, drop_px: float, is_su
 		for t: float in offsets:
 			var top_pt: Vector2 = p_a.lerp(p_b, t) + Vector2(0.0, drop_px * top_f)
 			var bot_pt: Vector2 = p_a.lerp(p_b, t) + Vector2(0.0, drop_px * bot_f)
-			draw_line(top_pt, bot_pt, COLOR_CLIFF_MORTAR, 1.3, true)
+			_batch.line(top_pt, bot_pt, COLOR_CLIFF_MORTAR, 1.3)
 
-	draw_line(p_a, p_b, COLOR_CLIFF_INK, 1.7, true)
-	draw_line(b_a, b_b, COLOR_CLIFF_INK, 1.6, true)
+	_batch.line(p_a, p_b, COLOR_CLIFF_INK, 1.7)
+	_batch.line(b_a, b_b, COLOR_CLIFF_INK, 1.6)
 
 
-func _draw_stairs_tile(x: int, y: int, center: Vector2, elev: float, stage: int) -> void:
+func _draw_stairs_tile(x: int, y: int, center: Vector2, stage: int) -> void:
 	# 台阶沿 +y 方向从 (elev + 0.5) 逐级下降至 (elev - 0.5)
 	var half_rise: float = 0.5 * IsoGrid.ELEV_STEP_PX
 	var base_pts: PackedVector2Array = IsoGrid.diamond_points(center, 1.0)
@@ -402,7 +452,7 @@ func _draw_stairs_tile(x: int, y: int, center: Vector2, elev: float, stage: int)
 	# 底座石面衬底（防缝隙）
 	var tread_col: Color = COLOR_SHRINE_ROAD_A if stage == 6 else COLOR_STAIRS_TREAD
 	var riser_col: Color = Color("#D6BDB2") if stage == 6 else COLOR_STAIRS_RISER
-	draw_colored_polygon(PackedVector2Array([top_l, top_r, bot_r, bot_l]), riser_col)
+	_batch.polygon(PackedVector2Array([top_l, top_r, bot_r, bot_l]), riser_col)
 
 	var step_count: int = 4
 	var step_drop: float = (IsoGrid.ELEV_STEP_PX) / float(step_count)
@@ -417,52 +467,48 @@ func _draw_stairs_tile(x: int, y: int, center: Vector2, elev: float, stage: int)
 
 		# 踏面
 		var col_t: Color = tread_col if i % 2 == 0 else tread_col.darkened(0.04)
-		draw_colored_polygon(PackedVector2Array([a0, b0, b1, a1]), col_t)
+		_batch.polygon(PackedVector2Array([a0, b0, b1, a1]), col_t)
 		# 立面踢脚
-		draw_colored_polygon(PackedVector2Array([
+		_batch.polygon(PackedVector2Array([
 			a1, b1, b1 + Vector2(0.0, step_drop), a1 + Vector2(0.0, step_drop)
 		]), riser_col)
-		draw_line(a1, b1, COLOR_CLIFF_INK, 1.3, true)
+		_batch.line(a1, b1, COLOR_CLIFF_INK, 1.3)
 
 	# 两侧护坡石缘（动态判定左右是否相邻石阶；六阶樱花长阶额外饰以朱红小灯柱点缀）
 	var curb_col: Color = COLOR_RED_RAIL if stage == 6 else COLOR_CLIFF_DARK
 	var has_left_stair: bool = str(TownMapLayout.get_cell_info(Vector2i(x - 1, y)).get("type", "")) == "stairs"
 	var has_right_stair: bool = str(TownMapLayout.get_cell_info(Vector2i(x + 1, y)).get("type", "")) == "stairs"
 	if not has_left_stair:
-		draw_line(top_l, bot_l, curb_col, 3.2, true)
+		_batch.line(top_l, bot_l, curb_col, 3.2)
 	if not has_right_stair:
-		draw_line(top_r, bot_r, curb_col, 3.2, true)
+		_batch.line(top_r, bot_r, curb_col, 3.2)
 	if stage == 6 and (not has_left_stair or not has_right_stair):
 		var post_base: Vector2 = bot_l if not has_left_stair else bot_r
-		draw_line(post_base, post_base + Vector2(0.0, -14.0), COLOR_RED_RAIL_DARK, 4.6, true)
-		draw_line(post_base, post_base + Vector2(0.0, -13.0), COLOR_RED_RAIL, 2.8, true)
-		draw_circle(post_base + Vector2(0.0, -15.0), 3.0, Color("#FFE2A8"))
-
-	# 保证 elev 与 y 参数使用清晰无警告
-	if elev < -99.0 and y < -99:
-		return
+		_batch.line(post_base, post_base + Vector2(0.0, -14.0), COLOR_RED_RAIL_DARK, 4.6)
+		_batch.line(post_base, post_base + Vector2(0.0, -13.0), COLOR_RED_RAIL, 2.8)
+		_batch.circle(post_base + Vector2(0.0, -15.0), 3.0, Color("#FFE2A8"))
 
 
 func _draw_stone_bridge_tile(x: int, y: int, center: Vector2) -> void:
 	var deck_pts: PackedVector2Array = IsoGrid.diamond_points(center + Vector2(0.0, -3.0), 0.98)
 	# 桥侧厚度阴影
 	var thick: float = 10.0
-	draw_colored_polygon(PackedVector2Array([
+	_batch.polygon(PackedVector2Array([
 		deck_pts[1], deck_pts[2], deck_pts[2] + Vector2(0.0, thick), deck_pts[1] + Vector2(0.0, thick)
 	]), COLOR_CLIFF_DARK)
-	draw_colored_polygon(PackedVector2Array([
+	_batch.polygon(PackedVector2Array([
 		deck_pts[3], deck_pts[2], deck_pts[2] + Vector2(0.0, thick), deck_pts[3] + Vector2(0.0, thick)
 	]), COLOR_CLIFF_LIGHT)
 
 	var col: Color = COLOR_STONE_BRIDGE_A if x % 2 == 0 else COLOR_STONE_BRIDGE_B
-	draw_colored_polygon(deck_pts, col)
-	draw_polyline(deck_pts + PackedVector2Array([deck_pts[0]]), Color("#4A3525", 0.34), 1.5, true)
+	_batch.polygon(deck_pts, col)
+	_batch.polyline(deck_pts + PackedVector2Array([deck_pts[0]]), Color("#4A3525", 0.34), 1.5)
 
 	# 桥面条石接缝
 	for step: float in [0.25, 0.5, 0.75]:
 		var a: Vector2 = deck_pts[3].lerp(deck_pts[0], step)
 		var b: Vector2 = deck_pts[2].lerp(deck_pts[1], step)
-		draw_line(a, b, COLOR_ROAD_GROUT, 1.3, true)
+		_batch.line(a, b, COLOR_ROAD_GROUT, 1.3)
 
 	# 跨海石桥双侧石砌矮护栏（动态判定桥面外缘）
 	if str(TownMapLayout.get_cell_info(Vector2i(x - 1, y)).get("type", "")) != "stone_bridge":
@@ -473,25 +519,25 @@ func _draw_stone_bridge_tile(x: int, y: int, center: Vector2) -> void:
 
 func _draw_stone_parapet(a: Vector2, b: Vector2) -> void:
 	var h: float = 11.0
-	draw_colored_polygon(PackedVector2Array([a, b, b + Vector2(0.0, -h), a + Vector2(0.0, -h)]), COLOR_STONE_PARAPET)
-	draw_line(a + Vector2(0.0, -h), b + Vector2(0.0, -h), COLOR_CLIFF_INK, 2.0, true)
+	_batch.polygon(PackedVector2Array([a, b, b + Vector2(0.0, -h), a + Vector2(0.0, -h)]), COLOR_STONE_PARAPET)
+	_batch.line(a + Vector2(0.0, -h), b + Vector2(0.0, -h), COLOR_CLIFF_INK, 2.0)
 	for t: float in [0.15, 0.5, 0.85]:
 		var p: Vector2 = a.lerp(b, t)
-		draw_line(p, p + Vector2(0.0, -h - 3.0), COLOR_CLIFF_INK, 4.4, true)
-		draw_line(p, p + Vector2(0.0, -h - 2.0), COLOR_STONE_BRIDGE_A, 2.6, true)
+		_batch.line(p, p + Vector2(0.0, -h - 3.0), COLOR_CLIFF_INK, 4.4)
+		_batch.line(p, p + Vector2(0.0, -h - 2.0), COLOR_STONE_BRIDGE_A, 2.6)
 
 
 func _draw_wood_bridge_tile(x: int, y: int, center: Vector2, is_red_bamboo: bool) -> void:
 	var deck_pts: PackedVector2Array = IsoGrid.diamond_points(center + Vector2(0.0, -2.0), 0.98)
 	var deck_col: Color = COLOR_RED_BRIDGE_DECK if is_red_bamboo else COLOR_BRIDGE_DECK
-	draw_colored_polygon(deck_pts, deck_col)
-	draw_polyline(deck_pts + PackedVector2Array([deck_pts[0]]), Color("#4A3525", 0.38), 1.5, true)
+	_batch.polygon(deck_pts, deck_col)
+	_batch.polyline(deck_pts + PackedVector2Array([deck_pts[0]]), Color("#4A3525", 0.38), 1.5)
 
 	# 跨溪木桥沿 +x 方向铺设横向木板
 	for step: float in [0.22, 0.44, 0.66, 0.84]:
 		var a: Vector2 = deck_pts[0].lerp(deck_pts[1], step)
 		var b: Vector2 = deck_pts[3].lerp(deck_pts[2], step)
-		draw_line(a, b, COLOR_BRIDGE_PLANK, 1.5, true)
+		_batch.line(a, b, COLOR_BRIDGE_PLANK, 1.5)
 
 	# 两侧护栏（自动适配单格便桥与双格主桥）
 	var rail_col: Color = COLOR_RED_RAIL if is_red_bamboo else COLOR_BRIDGE_RAIL
@@ -504,72 +550,87 @@ func _draw_wood_bridge_tile(x: int, y: int, center: Vector2, is_red_bamboo: bool
 
 func _draw_bridge_railing(a: Vector2, b: Vector2, rail_col: Color, outline_col: Color, gilded: bool) -> void:
 	var h: float = 13.5
-	draw_line(a + Vector2(0.0, -h * 0.5), b + Vector2(0.0, -h * 0.5), rail_col, 3.0, true)
-	draw_line(a + Vector2(0.0, -h * 0.92), b + Vector2(0.0, -h * 0.92), outline_col, 4.4, true)
-	draw_line(a + Vector2(0.0, -h * 0.92), b + Vector2(0.0, -h * 0.92), rail_col, 2.6, true)
+	_batch.line(a + Vector2(0.0, -h * 0.5), b + Vector2(0.0, -h * 0.5), rail_col, 3.0)
+	_batch.line(a + Vector2(0.0, -h * 0.92), b + Vector2(0.0, -h * 0.92), outline_col, 4.4)
+	_batch.line(a + Vector2(0.0, -h * 0.92), b + Vector2(0.0, -h * 0.92), rail_col, 2.6)
 	for t: float in [0.12, 0.5, 0.88]:
 		var p: Vector2 = a.lerp(b, t)
-		draw_line(p, p + Vector2(0.0, -h), outline_col, 4.2, true)
-		draw_line(p, p + Vector2(0.0, -h + 1.0), rail_col, 2.4, true)
+		_batch.line(p, p + Vector2(0.0, -h), outline_col, 4.2)
+		_batch.line(p, p + Vector2(0.0, -h + 1.0), rail_col, 2.4)
 		if gilded:
-			draw_circle(p + Vector2(0.0, -h - 1.5), 2.4, Color("#F6D07A"))
+			_batch.circle(p + Vector2(0.0, -h - 1.5), 2.4, Color("#F6D07A"))
 
 
 func _draw_pier_tile(x: int, y: int, center: Vector2) -> void:
 	var deck_pts: PackedVector2Array = IsoGrid.diamond_points(center + Vector2(0.0, -3.0), 0.94)
 	# 水下木桩支撑
 	for corner: Vector2 in [deck_pts[1], deck_pts[2], deck_pts[3]]:
-		draw_line(corner, corner + Vector2(0.0, 12.0), Color("#6B4E34", 0.85), 4.0, true)
-	var col: Color = COLOR_BOARDWALK_A if (x + y) % 2 == 0 else COLOR_BOARDWALK_B
-	draw_colored_polygon(deck_pts, col)
-	draw_polyline(deck_pts + PackedVector2Array([deck_pts[0]]), Color("#5C412A", 0.55), 1.6, true)
+		_batch.line(corner, corner + Vector2(0.0, 12.0), Color("#6B4E34", 0.85), 4.0)
+	var col: Color = COLOR_BOARDWALK_A.lerp(COLOR_BOARDWALK_B, 0.48)
+	_batch.polygon(deck_pts, col)
+	_batch.polyline(deck_pts + PackedVector2Array([deck_pts[0]]), Color("#5C412A", 0.55), 1.6)
 	for step: float in [0.25, 0.5, 0.75]:
 		var a: Vector2 = deck_pts[3].lerp(deck_pts[0], step)
 		var b: Vector2 = deck_pts[2].lerp(deck_pts[1], step)
-		draw_line(a, b, COLOR_BOARDWALK_SEAM, 1.4, true)
+		_batch.line(a, b, COLOR_BOARDWALK_SEAM, 1.4)
+
+
+func _sea_wash(points: PackedVector2Array) -> void:
+	# 在共享顶点估计到两岸的距离，相邻地砖的深浅连续。
+	var colors := PackedColorArray()
+	for point in points:
+		var x := (point.y / IsoGrid.HALF_H + point.x / IsoGrid.HALF_W) * 0.5
+		var y := (point.y / IsoGrid.HALF_H - point.x / IsoGrid.HALF_W) * 0.5
+		var shore := 32.0 - cos((x - 23.5) * 0.18) * 1.1
+		var cape := maxf(absf(x - 23.0) - 13.5 + maxf(0, y - 42) * 1.8, absf(y - 41.5) - 5.0)
+		var depth := minf(y - shore + 0.5, cape)
+		var tint := COLOR_WATER_SHALLOW.lerp(COLOR_WATER_MID, smoothstep(0.0, 2.8, depth))
+		tint = tint.lerp(COLOR_WATER_DEEP, smoothstep(2.0, 7.0, depth))
+		var outside := maxf(absf(x - 23.5), absf(y - 23.5)) - 24.0
+		colors.append(tint.lerp(COLOR_OCEAN_BACKDROP, smoothstep(1.0, SCENIC_PAD, outside)))
+	_batch.gradient_tile(points, colors)
+
+
+func _draw_shore(cell: Vector2i) -> void:
+	var points := IsoGrid.diamond_points(IsoGrid.grid_to_world(cell))
+	for side in [Vector2i.UP, Vector2i.LEFT]:
+		var neighbor: Vector2i = cell + side
+		if not is_inside_map(neighbor):
+			continue
+		var info := TownMapLayout.get_cell_info(neighbor)
+		if info.is_water or info.is_bridge:
+			continue
+		var north: bool = side == Vector2i.UP
+		var sand: bool = info.type == "sand"
+		var a := points[0]
+		var b := points[1 if north else 3]
+		var drop := Vector2(0, 6 if sand else 10)
+		var bank := Color("#E3CA9E") if sand else COLOR_CLIFF_LIGHT
+		var edge := Color("#FFFBE5", 0.66) if north else Color("#D6FFFA", 0.55)
+		_batch.polygon(PackedVector2Array([a, b, b + drop, a + drop]), bank if north else bank.darkened(0.08))
+		_batch.line(a, b, Color("#715732", 0.35), 1.5)
+		_batch.line(a + drop, b + drop, edge, 2.0)
+		var shift := float(_cell_hash(cell.x, cell.y, 3) % 30) * 0.01
+		var below := drop + Vector2(0, 5)
+		_batch.line(a.lerp(b, 0.06 + shift) + below, a.lerp(b, 0.52 + shift) + below, Color(edge, 0.35), 1.2)
 
 
 func _draw_water_tile(x: int, y: int, center: Vector2, pts: PackedVector2Array, wtype: String) -> void:
-	var w_col: Color
 	if wtype == "hot_stream":
-		w_col = COLOR_HOT_STREAM_A if (x + y) % 2 == 0 else COLOR_HOT_STREAM_B
+		_batch.polygon(pts, COLOR_HOT_STREAM_A.lerp(COLOR_HOT_STREAM_B, 0.48))
 	elif wtype == "stream":
-		w_col = COLOR_STREAM_A if (x + y) % 2 == 0 else COLOR_STREAM_B
+		_batch.polygon(pts, COLOR_STREAM_A.lerp(COLOR_STREAM_B, 0.48))
 	else:
-		var bay_n: int = TownMapLayout.get_bay_north(x)
-		if y >= bay_n + 10:
-			w_col = COLOR_WATER_DEEP
-		elif y >= bay_n + 2:
-			w_col = COLOR_WATER_MID if (x + y) % 2 == 0 else COLOR_WATER_DEEP
-		else:
-			w_col = COLOR_WATER_SHALLOW if (x + y) % 2 == 0 else COLOR_WATER_MID
-
-	draw_colored_polygon(pts, w_col)
-
-	# 靠北岸 / 西岸陆地接壤处绘制柔和驳岸厚度，增加临水立体感
-	var north_info: Dictionary = TownMapLayout.get_cell_info(Vector2i(x, y - 1))
-	if y > 0 and not bool(north_info.get("is_water", false)) and not bool(north_info.get("is_bridge", false)):
-		var wall_h: float = 11.0
-		var bank_col: Color = Color("#D8C29F") if str(north_info.get("type", "")) != "sand" else Color("#E2CBA0")
-		draw_colored_polygon(PackedVector2Array([
-			pts[0], pts[1], pts[1] + Vector2(0.0, wall_h), pts[0] + Vector2(0.0, wall_h)
-		]), bank_col)
-		draw_line(pts[0], pts[1], Color("#4A3525", 0.36), 1.8, true)
-
-	var west_info: Dictionary = TownMapLayout.get_cell_info(Vector2i(x - 1, y))
-	if x > 0 and not bool(west_info.get("is_water", false)) and not bool(west_info.get("is_bridge", false)):
-		var wall_h_w: float = 10.0
-		draw_colored_polygon(PackedVector2Array([
-			pts[3], pts[0], pts[0] + Vector2(0.0, wall_h_w), pts[3] + Vector2(0.0, wall_h_w)
-		]), COLOR_CLIFF_LIGHT)
-		draw_line(pts[3], pts[0], Color("#4A3525", 0.34), 1.6, true)
+		_sea_wash(pts)
 
 	# 轻柔水波高光
 	var h: int = _cell_hash(x, y, 1)
 	if h % 2 == 0:
-		var wave_off := Vector2(float((_cell_hash(x, y, 2) % 20) - 10), float((_cell_hash(x, y, 3) % 10) - 2))
-		draw_line(center + wave_off + Vector2(-17.0, 3.0), center + wave_off + Vector2(13.0, 3.0), Color(1.0, 1.0, 1.0, 0.44), 1.9, true)
-		draw_line(center + wave_off + Vector2(-5.0, 10.0), center + wave_off + Vector2(16.0, 10.0), Color(1.0, 1.0, 1.0, 0.26), 1.5, true)
+		var glint := center + Vector2(float(h % 39 - 19), float(h / 39 % 21 - 10))
+		var length := 7.0 + float(h / 83 % 14)
+		_batch.oval(glint, Vector2(length * 1.7, 6), Color("#C0FFFF", 0.23), true)
+		_batch.oval(glint, Vector2(length, 1.5), Color("#F1FFFA", 0.55))
+		_batch.oval(glint + Vector2(8, 6), Vector2(length * 0.43, 1.0), Color("#DDFBFA", 0.60))
 
 	# 卡皮巴拉热泉溪独有袅袅暖雾
 	if wtype == "hot_stream":
@@ -577,65 +638,67 @@ func _draw_water_tile(x: int, y: int, center: Vector2, pts: PackedVector2Array, 
 			var sx: float = float((h % 20) - 10)
 			var sy: float = float(((h / 5) % 8) - 4)
 			var sp: Vector2 = center + Vector2(sx, sy)
-			draw_circle(sp + Vector2(-6.0, -5.0), 8.5, Color(1.0, 0.99, 0.96, 0.24))
-			draw_circle(sp + Vector2(4.0, -10.0), 6.5, Color(1.0, 0.99, 0.96, 0.28))
-			draw_circle(sp + Vector2(1.0, -16.0), 4.5, Color(1.0, 0.99, 0.96, 0.20))
+			_batch.circle(sp + Vector2(-6.0, -5.0), 8.5, Color(1.0, 0.99, 0.96, 0.24))
+			_batch.circle(sp + Vector2(4.0, -10.0), 6.5, Color(1.0, 0.99, 0.96, 0.28))
+			_batch.circle(sp + Vector2(1.0, -16.0), 4.5, Color(1.0, 0.99, 0.96, 0.20))
 	elif wtype == "water" and y < TownMapLayout.BAY_SOUTH and h % 11 == 0:
 		# 月牙湾清澈水面偶尔点缀小睡莲/浮叶
 		var lp: Vector2 = center + Vector2(float((h % 22) - 11), float(((h / 5) % 10) - 4))
-		draw_set_transform(lp, 0.0, Vector2(1.12, 0.60))
-		draw_circle(Vector2.ZERO, 9.5, Color("#73B369", 0.86))
-		draw_arc(Vector2.ZERO, 9.5, 0.0, TAU, 14, Color("#4A3525", 0.42), 1.5, true)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var radii := Vector2(1.12, 0.60) * 9.5
+		_batch.oval(lp, radii, Color("#73B369", 0.86))
+		_batch.arc(lp, radii, TAU, 14, Color("#4A3525", 0.42), 1.5)
 		if h % 22 == 0:
-			draw_circle(lp + Vector2(2.0, -3.0), 3.8, Color("#F8BBD0"))
-			draw_circle(lp + Vector2(2.0, -3.0), 1.5, Color("#FFE082"))
+			_batch.circle(lp + Vector2(2.0, -3.0), 3.8, Color("#F8BBD0"))
+			_batch.circle(lp + Vector2(2.0, -3.0), 1.5, Color("#FFE082"))
 
 
 func _draw_plaza_tile(x: int, y: int, center: Vector2, pts: PackedVector2Array) -> void:
-	var col: Color = COLOR_PLAZA_A if (x + y) % 2 == 0 else COLOR_PLAZA_B
-	draw_colored_polygon(pts, col)
-	draw_polyline(pts + PackedVector2Array([pts[0]]), COLOR_ROAD_GROUT, 1.2, true)
+	var col: Color = COLOR_PLAZA_A.lerp(COLOR_PLAZA_B, 0.48)
+	_batch.polygon(pts, col)
+	_batch.polyline(pts + PackedVector2Array([pts[0]]), COLOR_ROAD_GROUT, 1.2)
 	var inner_pts: PackedVector2Array = IsoGrid.diamond_points(center, 0.62)
-	draw_polyline(inner_pts + PackedVector2Array([inner_pts[0]]), Color("#C8AF8C", 0.42), 1.2, true)
+	_batch.polyline(inner_pts + PackedVector2Array([inner_pts[0]]), Color("#C8AF8C", 0.42), 1.2)
 
 
 func _draw_shrine_road_tile(x: int, y: int, center: Vector2, pts: PackedVector2Array) -> void:
-	var col: Color = COLOR_SHRINE_ROAD_A if (x + y) % 2 == 0 else COLOR_SHRINE_ROAD_B
-	draw_colored_polygon(pts, col)
-	draw_polyline(pts + PackedVector2Array([pts[0]]), Color("#C4A59C", 0.36), 1.1, true)
+	var col: Color = COLOR_SHRINE_ROAD_A.lerp(COLOR_SHRINE_ROAD_B, 0.48)
+	_batch.polygon(pts, col)
+	_batch.polyline(pts + PackedVector2Array([pts[0]]), Color("#C4A59C", 0.36), 1.1)
 	var mid_tl: Vector2 = pts[3].lerp(pts[0], 0.5)
 	var mid_br: Vector2 = pts[1].lerp(pts[2], 0.5)
-	draw_line(mid_tl, mid_br, Color("#C4A59C", 0.32), 1.1, true)
+	_batch.line(mid_tl, mid_br, Color("#C4A59C", 0.32), 1.1)
 	# 樱花石道零星落瓣
 	var h: int = _cell_hash(x, y, 41)
 	if h % 2 == 0:
 		var p1: Vector2 = center + Vector2(float((h % 28) - 14), float(((h / 7) % 14) - 7))
-		draw_circle(p1, 2.6, Color("#F8BBD0", 0.85))
-		draw_circle(p1 + Vector2(8.0, 4.0), 2.0, Color("#F48FB1", 0.72))
+		_batch.circle(p1, 2.6, Color("#F8BBD0", 0.85))
+		_batch.circle(p1 + Vector2(8.0, 4.0), 2.0, Color("#F48FB1", 0.72))
 
 
 func _draw_boardwalk_tile(x: int, y: int, _center: Vector2, pts: PackedVector2Array) -> void:
-	var col: Color = COLOR_BOARDWALK_A if (x + y) % 2 == 0 else COLOR_BOARDWALK_B
-	draw_colored_polygon(pts, col)
-	draw_polyline(pts + PackedVector2Array([pts[0]]), Color("#6B4E34", 0.32), 1.2, true)
+	var col: Color = COLOR_BOARDWALK_A.lerp(COLOR_BOARDWALK_B, 0.48)
+	_batch.polygon(pts, col)
+	_batch.polyline(pts + PackedVector2Array([pts[0]]), Color("#6B4E34", 0.32), 1.2)
 	for step: float in [0.25, 0.5, 0.75]:
 		var a: Vector2 = pts[0].lerp(pts[1], step)
 		var b: Vector2 = pts[3].lerp(pts[2], step)
-		draw_line(a, b, COLOR_BOARDWALK_SEAM, 1.3, true)
+		_batch.line(a, b, COLOR_BOARDWALK_SEAM, 1.3)
 
 
 func _draw_road_tile(x: int, y: int, _center: Vector2, pts: PackedVector2Array, elev: float) -> void:
-	var r_col: Color = COLOR_ROAD_A if (x + y) % 2 == 0 else COLOR_ROAD_B
-	draw_colored_polygon(pts, r_col)
-	draw_polyline(pts + PackedVector2Array([pts[0]]), COLOR_ROAD_GROUT, 1.1, true)
-
-	var mid_tl: Vector2 = pts[3].lerp(pts[0], 0.5)
-	var mid_tr: Vector2 = pts[0].lerp(pts[1], 0.5)
-	var mid_br: Vector2 = pts[1].lerp(pts[2], 0.5)
-	var mid_bl: Vector2 = pts[2].lerp(pts[3], 0.5)
-	draw_line(mid_tl, mid_br, COLOR_ROAD_GROUT, 1.2, true)
-	draw_line(mid_tr, mid_bl, COLOR_ROAD_GROUT, 1.2, true)
+	var h := _cell_hash(x, y, 24)
+	var r_col := COLOR_ROAD_A.lerp(COLOR_ROAD_B, 0.15 + 0.1 * (h % 7))
+	_batch.polygon(pts, r_col)
+	# 石板接缝错开，避免长街形成贯穿全图的规则十字。
+	var grout := Color(COLOR_ROAD_GROUT, 0.24)
+	_batch.polyline(pts + PackedVector2Array([pts[0]]), grout, 0.85)
+	var ratio := 0.36 + float(h % 8) * 0.04
+	var a := pts[3].lerp(pts[0], ratio)
+	var b := pts[2].lerp(pts[1], ratio)
+	_batch.line(a, b, grout, 1.05)
+	var offset := 0.25 + float(h / 8 % 10) * 0.05
+	_batch.line(a.lerp(b, offset), pts[0].lerp(pts[1], offset), grout, 0.9)
+	_batch.line(a.lerp(b, 1.0 - offset), pts[3].lerp(pts[2], 1.0 - offset), grout, 0.9)
 
 	# 沿同高程草地边界绘制柔和路缘石
 	var checks: Array[Dictionary] = [
@@ -648,32 +711,30 @@ func _draw_road_tile(x: int, y: int, _center: Vector2, pts: PackedVector2Array, 
 		var nb: Vector2i = chk["n"] as Vector2i
 		var n_info: Dictionary = TownMapLayout.get_cell_info(nb)
 		if not bool(n_info.get("is_road", false)) and not bool(n_info.get("is_water", false)) and is_equal_approx(float(n_info.get("elev", 0.0)), elev):
-			draw_line(chk["a"] as Vector2, chk["b"] as Vector2, COLOR_CURB, 3.4, true)
+			_batch.line(chk["a"] as Vector2, chk["b"] as Vector2, COLOR_CURB, 3.4)
 
 
 func _draw_biome_ground_tile(x: int, y: int, center: Vector2, pts: PackedVector2Array, ctype: String) -> void:
-	var even: bool = (x + y) % 2 == 0
 	var g_col: Color
 	match ctype:
 		"plateau":
-			g_col = COLOR_TERRACE_A if even else COLOR_TERRACE_B
+			g_col = COLOR_TERRACE_A.lerp(COLOR_TERRACE_B, 0.48)
 		"dog":
-			g_col = COLOR_DOG_A if even else COLOR_DOG_B
+			g_col = COLOR_DOG_A.lerp(COLOR_DOG_B, 0.48)
 		"bamboo":
-			g_col = COLOR_BAMBOO_A if even else COLOR_BAMBOO_B
+			g_col = COLOR_BAMBOO_A.lerp(COLOR_BAMBOO_B, 0.48)
 		"peninsula":
-			g_col = COLOR_PENINSULA_A if even else COLOR_PENINSULA_B
+			g_col = COLOR_PENINSULA_A.lerp(COLOR_PENINSULA_B, 0.48)
 		"sand":
-			g_col = COLOR_SAND_A if even else COLOR_SAND_B
+			g_col = COLOR_SAND_A.lerp(COLOR_SAND_B, 0.48)
 		"sakura":
-			g_col = COLOR_SAKURA_A if even else COLOR_SAKURA_B
+			g_col = COLOR_SAKURA_A.lerp(COLOR_SAKURA_B, 0.48)
 		"forest_edge":
-			g_col = COLOR_FOREST_A if even else COLOR_FOREST_B
+			g_col = COLOR_FOREST_A.lerp(COLOR_FOREST_B, 0.48)
 		_:
-			g_col = COLOR_GRASS_A if even else COLOR_GRASS_B
+			g_col = COLOR_GRASS_A.lerp(COLOR_GRASS_B, 0.48)
 
-	draw_colored_polygon(pts, g_col)
-	draw_polyline(pts + PackedVector2Array([pts[0]]), COLOR_OUTLINE, 1.0, true)
+	_batch.polygon(pts, g_col)
 
 	var h: int = _cell_hash(x, y, 7)
 
@@ -681,20 +742,20 @@ func _draw_biome_ground_tile(x: int, y: int, center: Vector2, pts: PackedVector2
 	if ctype == "sand":
 		if h % 2 == 0:
 			var sp: Vector2 = center + Vector2(float((h % 30) - 15), float(((h / 5) % 14) - 7))
-			draw_circle(sp, 2.0, Color("#D6BA8A", 0.72))
-			draw_circle(sp + Vector2(9.0, 4.0), 1.6, Color("#FFF7E4", 0.75))
+			_batch.circle(sp, 2.0, Color("#D6BA8A", 0.72))
+			_batch.circle(sp + Vector2(9.0, 4.0), 1.6, Color("#FFF7E4", 0.75))
 		if h % 5 == 0:
 			var sh: Vector2 = center + Vector2(float(((h / 11) % 34) - 17), float(((h / 17) % 14) - 7))
-			draw_circle(sh, 3.2, Color("#FFF4E0", 0.90))
-			draw_arc(sh, 3.2, 0.0, PI, 8, Color("#D7A17E", 0.75), 1.4, true)
+			_batch.circle(sh, 3.2, Color("#FFF4E0", 0.90))
+			_batch.arc(sh, Vector2.ONE * 3.2, PI, 8, Color("#D7A17E", 0.75), 1.4)
 		return
 
 	# 山脚林缘树影斑驳
 	if ctype == "forest_edge":
 		if h % 2 == 0:
 			var fp: Vector2 = center + Vector2(float((h % 24) - 12), float(((h / 7) % 12) - 6))
-			draw_circle(fp, 11.0, Color("#6F9B66", 0.42))
-			draw_circle(fp + Vector2(8.0, -4.0), 8.0, Color("#7EA974", 0.45))
+			_batch.circle(fp, 11.0, Color("#6F9B66", 0.42))
+			_batch.circle(fp + Vector2(8.0, -4.0), 8.0, Color("#7EA974", 0.45))
 		return
 
 	# 手绘草簇
@@ -703,23 +764,26 @@ func _draw_biome_ground_tile(x: int, y: int, center: Vector2, pts: PackedVector2
 		var oy: float = float(((h / 7) % 18) - 9)
 		var gp: Vector2 = center + Vector2(ox, oy)
 		var tc: Color = COLOR_BAMBOO_MOSS if ctype == "bamboo" else COLOR_GRASS_TUFT
-		draw_line(gp, gp + Vector2(-4.0, -7.0), tc, 1.8, true)
-		draw_line(gp, gp + Vector2(1.0, -9.0), tc, 1.8, true)
-		draw_line(gp, gp + Vector2(5.0, -6.0), tc, 1.8, true)
+		_batch.oval(gp, Vector2(18, 6), Color(tc, 0.43), true)
+		var lean := float(h % 11) - 5.0
+		for i in range(-1, 2):
+			var tip := gp + Vector2(lean + 6 * i, -7.0 - (h / 9) % 6 + absf(i) * 3)
+			_batch.polygon(PackedVector2Array([gp - Vector2(2, 0), tip, gp + Vector2(2, 1)]), tc)
+		_batch.line(gp + Vector2(1, 0), gp + Vector2(lean + 3, -6), Color("#F9F8AB", 0.58), 1.0)
 
 	# 生态专属地面点缀
 	if ctype == "sakura":
 		# 樱花山巅飘落的粉白花瓣
 		var p_off: Vector2 = Vector2(float((h % 34) - 17), float(((h / 11) % 16) - 8))
-		draw_circle(center + p_off, 3.0, Color("#F8BBD0", 0.88))
+		_batch.circle(center + p_off, 3.0, Color("#F8BBD0", 0.88))
 		if h % 2 == 0:
-			draw_circle(center - p_off * 0.65, 2.4, Color("#FCE4EC", 0.85))
-			draw_circle(center + Vector2(p_off.y, -p_off.x * 0.4), 2.2, Color("#F48FB1", 0.78))
+			_batch.circle(center - p_off * 0.65, 2.4, Color("#FCE4EC", 0.85))
+			_batch.circle(center + Vector2(p_off.y, -p_off.x * 0.4), 2.2, Color("#F48FB1", 0.78))
 	elif ctype == "bamboo":
 		if h % 4 == 0:
 			var mp: Vector2 = center + Vector2(float(((h / 13) % 34) - 17), float(((h / 19) % 14) - 7))
-			draw_circle(mp, 5.5, Color("#79AD7D", 0.36))
-			draw_circle(mp + Vector2(5.0, 2.0), 2.5, Color("#D8CFC0", 0.72))
+			_batch.circle(mp, 5.5, Color("#79AD7D", 0.36))
+			_batch.circle(mp + Vector2(5.0, 2.0), 2.5, Color("#D8CFC0", 0.72))
 	elif h % 5 == 0:
 		# 暖色小野花（雏菊 / 奶油黄 / 粉樱）
 		var fx: float = float(((h / 11) % 42) - 21)
@@ -730,22 +794,21 @@ func _draw_biome_ground_tile(x: int, y: int, center: Vector2, pts: PackedVector2
 			flower_col = Color("#FFE082") if (h % 2 == 0) else Color("#FFF8EC")
 		else:
 			flower_col = Color("#FFF8EC") if (h % 2 == 0) else (Color("#F7B7C4") if (h % 3 == 0) else Color("#FFE082"))
-		draw_circle(fp, 3.5, flower_col)
-		draw_circle(fp, 1.4, Color("#F2A65A"))
+		_batch.oval(fp + Vector2(1, 3), Vector2(11, 5), Color("#759D62", 0.55), true)
+		for i in 5:
+			var petal := Vector2.from_angle(TAU * i / 5.0) * Vector2(3.5, 2.6)
+			_batch.circle(fp + petal, 2.4, flower_col)
+		_batch.circle(fp, 1.9, Color("#E89B4F"))
+		_batch.circle(fp + Vector2(9, -4), 2.0, Color("#FFFAE5", 0.93))
 
 
 func _draw_locked_cloud_tile(cell: Vector2i) -> void:
 	var elev: float = TownMapLayout.get_elevation(cell)
 	var center: Vector2 = IsoGrid.grid_to_world_elev(cell, elev)
-	var pts: PackedVector2Array = IsoGrid.diamond_points(center, 1.03)
-	# 柔和暖绘本薄纱云雾，保留下方地貌轮廓的朦胧期待感
-	draw_colored_polygon(pts, Color("#FFF6E8", 0.34))
-
-	var h: int = _cell_hash(cell.x, cell.y, 73)
-	if h % 2 == 0:
-		var ox: float = float((h % 26) - 13)
-		var oy: float = float(((h / 5) % 14) - 7)
-		var cp: Vector2 = center + Vector2(ox, oy - 6.0)
-		draw_circle(cp + Vector2(-14.0, 3.0), 17.0, Color("#FFFDF8", 0.28))
-		draw_circle(cp + Vector2(12.0, 4.0), 16.0, Color("#FBEFD9", 0.24))
-		draw_circle(cp + Vector2(0.0, -4.0), 20.0, Color("#FFFDF9", 0.32))
+	var pts := IsoGrid.diamond_points(center)
+	_batch.polygon(pts, Color("#FFF5EA", 0.38))
+	var h := _cell_hash(cell.x, cell.y, 73)
+	if h % 17 == 0:
+		var cp := center + Vector2(float(h % 29) - 14.0, -10.0)
+		_batch.oval(cp, Vector2(78, 33), Color("#FFF9EF", 0.55), true)
+		_batch.oval(cp + Vector2(18, -11), Vector2(35, 29), Color("#FFFFFF", 0.42), true)

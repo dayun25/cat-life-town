@@ -3,6 +3,9 @@ extends Node
 signal resident_added(species: SpeciesData)
 signal staff_assignments_changed()
 signal resident_instances_changed()
+signal manual_assignment_changed()
+signal cat_rescued(uid: String)
+signal resident_fed(uid: String)
 
 const UNIVERSAL_STAFF_BONUS: float = 0.05
 const BASE_HOUSING_CAPACITY: int = 6
@@ -71,6 +74,8 @@ const STARTER_PROFILES: Array[Dictionary] = [
 ]
 
 const NICKNAME_POOLS: Dictionary = {
+	"capybara_yuzu": ["小柚", "柚子茶", "暖暖"],
+	"capybara_onsen": ["汤圆君", "云朵", "清泉"],
 	"cat_orange": ["大橘座", "橘宝", "蜜柑", "胖橘", "小橙子"],
 	"cat_ragdoll": ["奶糖", "棉花糖", "糯米团", "泡芙", "云朵"],
 	"cat_calico": ["花卷", "布丁", "团子", "芝麻糊", "糖葫芦"],
@@ -226,7 +231,7 @@ func _find_best_unassigned_instance(species_id: String) -> ResidentInstance:
 	return best
 
 
-func add_resident_by_id(species_id: String) -> SpeciesData:
+func add_resident_by_id(species_id: String, accessory_id: String = "", rescued: bool = false) -> SpeciesData:
 	ensure_instances_synced()
 	if not species_catalog.has(species_id):
 		return null
@@ -235,8 +240,11 @@ func add_resident_by_id(species_id: String) -> SpeciesData:
 		return null
 	residents.append(data)
 	var inst: ResidentInstance = _create_instance(species_id)
+	inst.accessory_id = accessory_id
 	resident_instances.append(inst)
 	resident_added.emit(data)
+	if rescued and data.animal_group == "cat":
+		cat_rescued.emit(inst.uid)
 	resident_instances_changed.emit()
 	return data
 
@@ -259,15 +267,8 @@ func get_housing_capacity(placed_buildings: Array) -> int:
 
 
 func has_housing_rest_bonus(placed_buildings: Array) -> bool:
-	for entry in placed_buildings:
-		var bid: String = ""
-		if typeof(entry) == TYPE_DICTIONARY:
-			bid = str((entry as Dictionary).get("building_id", ""))
-		elif typeof(entry) == TYPE_STRING:
-			bid = str(entry)
-		if bid == "housing_cat_house" or bid == "decor_cat_tree":
-			return true
-	return false
+	var beds := get_housing_capacity(placed_buildings)
+	return beds > BASE_HOUSING_CAPACITY and residents.size() <= beds
 
 
 func has_collected_species(species_id: String) -> bool:
@@ -357,7 +358,7 @@ func get_trait_chat_line(trait_id: String) -> String:
 
 func assign_staff(building_id: String, species_id: String) -> bool:
 	ensure_instances_synced()
-	if building_id == "" or species_id == "":
+	if not GameManager.is_work_site(building_id) or species_id.is_empty():
 		return false
 	if not species_catalog.has(species_id) or not has_collected_species(species_id):
 		return false
@@ -365,6 +366,8 @@ func assign_staff(building_id: String, species_id: String) -> bool:
 	# 同一物种按旧接口派驻时，优先复用该物种当前已上岗的个体，否则挑体力最充沛的空闲个体
 	var target_inst: ResidentInstance = null
 	var old_building: String = get_assigned_building_for_species(species_id)
+	if old_building == building_id:
+		return false
 	if old_building != "":
 		target_inst = get_assigned_instance(old_building)
 	if target_inst == null or target_inst.species_id != species_id:
@@ -384,6 +387,7 @@ func assign_staff(building_id: String, species_id: String) -> bool:
 		target_inst.assigned_building_id = building_id
 
 	shop_assignments[building_id] = species_id
+	manual_assignment_changed.emit()
 	staff_assignments_changed.emit()
 	resident_instances_changed.emit()
 	if SaveManager != null:
@@ -393,13 +397,15 @@ func assign_staff(building_id: String, species_id: String) -> bool:
 
 func assign_instance(building_id: String, uid: String) -> bool:
 	ensure_instances_synced()
-	if building_id == "" or uid == "":
+	if not GameManager.is_work_site(building_id) or uid.is_empty():
 		return false
 	var target_inst: ResidentInstance = get_instance_by_uid(uid)
 	if target_inst == null or not species_catalog.has(target_inst.species_id):
 		return false
 
 	var prev_bid: String = target_inst.assigned_building_id
+	if prev_bid == building_id:
+		return false
 	if prev_bid != "" and prev_bid != building_id:
 		shop_assignments.erase(prev_bid)
 
@@ -409,6 +415,7 @@ func assign_instance(building_id: String, uid: String) -> bool:
 
 	target_inst.assigned_building_id = building_id
 	shop_assignments[building_id] = target_inst.species_id
+	manual_assignment_changed.emit()
 	staff_assignments_changed.emit()
 	resident_instances_changed.emit()
 	if SaveManager != null:
@@ -416,7 +423,7 @@ func assign_instance(building_id: String, uid: String) -> bool:
 	return true
 
 
-func unassign_staff(building_id: String) -> void:
+func unassign_staff(building_id: String, manual: bool = true) -> void:
 	ensure_instances_synced()
 	var changed: bool = false
 	if shop_assignments.has(building_id):
@@ -428,9 +435,11 @@ func unassign_staff(building_id: String) -> void:
 			changed = true
 	if not changed:
 		return
+	if manual:
+		manual_assignment_changed.emit()
 	staff_assignments_changed.emit()
 	resident_instances_changed.emit()
-	if SaveManager != null:
+	if manual and SaveManager != null:
 		SaveManager.save_game()
 
 
@@ -464,14 +473,17 @@ func get_shop_talent_multiplier(building_id: String) -> float:
 	var sp: SpeciesData = get_assigned_species(building_id)
 	if sp == null:
 		return 1.0
-	var base_bonus: float = sp.talent_bonus if sp.talent_shop_id == building_id else UNIVERSAL_STAFF_BONUS
+	var base_bonus: float = sp.talent_bonus if sp.talent_shop_id == building_id.get_slice("#", 0) else UNIVERSAL_STAFF_BONUS
 	var inst: ResidentInstance = get_assigned_instance(building_id)
 	var total_bonus: float = base_bonus
 	if inst != null:
 		total_bonus += inst.get_level_bonus()
+		total_bonus += float(inst.bond_level - 1) * 0.03
+		if inst.mood < 50.0:
+			total_bonus *= 0.8
 		if inst.trait_id == "trait_social":
 			total_bonus += 0.10
-		if inst.trait_id == "trait_neat" and building_id == "shop_grooming":
+		if inst.trait_id == "trait_neat" and building_id.get_slice("#", 0) == "shop_grooming":
 			total_bonus += 0.10
 		if inst.stamina <= TIRED_STAMINA_THRESHOLD:
 			total_bonus *= 0.5
@@ -578,6 +590,7 @@ func feed_resident(uid: String, fish_cost: int = 1) -> Dictionary:
 	var bond_leveled_up: bool = _apply_bond_exp_to_instance(inst, bond_exp_gain)
 
 	resident_instances_changed.emit()
+	resident_fed.emit(uid)
 	if leveled_up or (was_tired and not inst.is_tired()):
 		staff_assignments_changed.emit()
 	if SaveManager != null:
@@ -609,7 +622,7 @@ func feed_resident(uid: String, fish_cost: int = 1) -> Dictionary:
 	}
 
 
-func tick_stamina(delta_sec: float, has_housing_bonus: bool = false) -> void:
+func tick_stamina(delta_sec: float, has_housing_bonus: bool = false, rest_multiplier: float = 1.0) -> void:
 	ensure_instances_synced()
 	if delta_sec <= 0.0 or resident_instances.is_empty():
 		return
@@ -630,13 +643,13 @@ func tick_stamina(delta_sec: float, has_housing_bonus: bool = false) -> void:
 			if inst.stamina <= TIRED_STAMINA_THRESHOLD:
 				inst.mood = clampf(inst.mood - (MOOD_TIRED_DRAIN_PER_MIN / 60.0) * delta_sec, 20.0, 100.0)
 		else:
-			var regen: float = (STAMINA_REST_PER_MIN / 60.0) * delta_sec
+			var regen: float = (STAMINA_REST_PER_MIN / 60.0) * delta_sec * rest_multiplier
 			if has_housing_bonus:
 				regen *= 2.0
 			if inst.trait_id == "trait_chill":
 				regen *= 1.4
 			inst.stamina = clampf(inst.stamina + regen, 0.0, 100.0)
-			inst.mood = clampf(inst.mood + (MOOD_REST_PER_MIN / 60.0) * delta_sec, 0.0, 100.0)
+			inst.mood = clampf(inst.mood + (MOOD_REST_PER_MIN / 60.0) * delta_sec * rest_multiplier, 0.0, 100.0)
 
 		if inst.trait_id == "trait_chill":
 			inst.mood = maxf(inst.mood, 70.0)
@@ -776,24 +789,23 @@ func _sync_uid_seq_from_uid(uid_str: String) -> void:
 
 
 func pick_next_stray_species_id(exclude_ids: Array[String] = []) -> String:
-	var owned_ids: Dictionary = {}
-	for r in residents:
-		owned_ids[r.species_id] = true
-	for id_key in species_catalog.keys():
-		var sid: String = str(id_key)
-		if not owned_ids.has(sid) and not (sid in exclude_ids):
-			return sid
-	for id_key in species_catalog.keys():
-		var sid: String = str(id_key)
-		if not owned_ids.has(sid):
-			return sid
-	# 全部收集后优先挑街头未出现的物种，否则随机
-	var candidates: Array[String] = []
-	for id_key in species_catalog.keys():
-		var sid: String = str(id_key)
-		if not (sid in exclude_ids):
-			candidates.append(sid)
-	if not candidates.is_empty():
-		return candidates[randi() % candidates.size()]
-	var keys: Array = species_catalog.keys()
-	return str(keys[randi() % keys.size()])
+	var cats: Array[String] = []
+	var new_cats: Array[String] = []
+	for key in species_catalog:
+		var species := species_catalog[key] as SpeciesData
+		if species.animal_group != "cat" or key in exclude_ids:
+			continue
+		cats.append(key)
+		if not has_collected_species(key):
+			new_cats.append(key)
+	if cats.is_empty():
+		return pick_next_stray_species_id() if not exclude_ids.is_empty() else ""
+	# 雨中奇遇优先带来尚未见过的稀有花色；收齐后也能再次碰见。
+	if EventManager != null and EventManager.get_active_event().get("id", "") == "rainy_rare_stray":
+		var rare: Array[String] = []
+		for sid in cats if new_cats.is_empty() else new_cats:
+			if sid in ["cat_bsh", "cat_ash"]:
+				rare.append(sid)
+		if not rare.is_empty():
+			return rare.pick_random()
+	return cats.pick_random() if new_cats.is_empty() else new_cats[0]

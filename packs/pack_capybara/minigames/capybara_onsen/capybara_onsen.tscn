@@ -26,67 +26,80 @@ layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = 24.0
-offset_top = 28.0
-offset_right = -24.0
-offset_bottom = -28.0
+offset_left = 20.0
+offset_top = 20.0
+offset_right = -20.0
+offset_bottom = -20.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_constants/separation = 14
+theme_override_constants/separation = 10
 
 [node name="TopBar" type="HBoxContainer" parent="RootVBox"]
-custom_minimum_size = Vector2(0, 64)
+custom_minimum_size = Vector2(0, 62)
 layout_mode = 2
-theme_override_constants/separation = 14
+theme_override_constants/separation = 12
 
 [node name="BackBtn" type="Button" parent="RootVBox/TopBar"]
 custom_minimum_size = Vector2(150, 56)
 layout_mode = 2
-theme_override_font_sizes/font_size = 22
+theme_override_font_sizes/font_size = 21
 text = "← 回小镇"
 
 [node name="TitleLabel" type="Label" parent="RootVBox/TopBar"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
-theme_override_font_sizes/font_size = 28
+theme_override_font_sizes/font_size = 24
 text = "暖汤柚子温泉屋 Lv.1"
 horizontal_alignment = 1
 vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="InfoBanner" type="Label" parent="RootVBox"]
+visible = false
+custom_minimum_size = Vector2(0, 30)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.22, 0.46, 0.48, 1)
+theme_override_font_sizes/font_size = 18
+text = ""
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
 
 [node name="StatsRow" type="HBoxContainer" parent="RootVBox"]
-custom_minimum_size = Vector2(0, 46)
+custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10
 
 [node name="TimerLabel" type="Label" parent="RootVBox/StatsRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
-theme_override_font_sizes/font_size = 21
-text = "⏱ 倒计时: 30s"
+theme_override_font_sizes/font_size = 20
+text = "⏱ 35s"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="YuzuLabel" type="Label" parent="RootVBox/StatsRow"]
+[node name="CareLabel" type="Label" parent="RootVBox/StatsRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
-theme_override_font_sizes/font_size = 21
-text = "🍊 叠柚子: 0  |  连击 x0"
+theme_override_font_sizes/font_size = 20
+text = "静谧照料: 0 | 柚子: 0"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="TempLabel" type="Label" parent="RootVBox/StatsRow"]
+[node name="SerenityLabel" type="Label" parent="RootVBox/StatsRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_colors/font_color = Color(0.79, 0.48, 0.09, 1)
-theme_override_font_sizes/font_size = 21
-text = "🌡 40.5°C ★黄金暖汤区★"
+theme_override_colors/font_color = Color(0.24, 0.52, 0.36, 1)
+theme_override_font_sizes/font_size = 20
+text = "默契连照 x0"
 horizontal_alignment = 1
 vertical_alignment = 1
 
 [node name="StagePanel" type="PanelContainer" parent="RootVBox"]
+clip_contents = true
 layout_mode = 2
 size_flags_vertical = 3
 
@@ -97,28 +110,45 @@ size_flags_vertical = 3
 script = ExtResource("2_stage")
 
 [node name="TipLabel" type="Label" parent="RootVBox"]
-custom_minimum_size = Vector2(0, 56)
+custom_minimum_size = Vector2(0, 50)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
-theme_override_font_sizes/font_size = 22
-text = "把水温稳在 39°C–42°C 黄金暖汤区，同时点击池中漂浮的柚子叠到水豚头顶！"
+theme_override_font_sizes/font_size = 20
+text = "观察三只水豚的姿态与心愿：微抖淋暖汤、脸红敷凉巾、打盹点池中柚子叠头顶！"
 horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 3
 
-[node name="ControlsRow" type="HBoxContainer" parent="RootVBox"]
-custom_minimum_size = Vector2(0, 108)
+[node name="ControlsVBox" type="VBoxContainer" parent="RootVBox"]
 layout_mode = 2
-theme_override_constants/separation = 18
+theme_override_constants/separation = 10
 
-[node name="HotWaterBtn" type="Button" parent="RootVBox/ControlsRow"]
+[node name="ControlsRow" type="HBoxContainer" parent="RootVBox/ControlsVBox"]
+custom_minimum_size = Vector2(0, 82)
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="WarmLadleBtn" type="Button" parent="RootVBox/ControlsVBox/ControlsRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 26
-text = "🔥 添热汤 (+1.6°C)"
+theme_override_font_sizes/font_size = 21
+text = "温水轻浇 [1]"
 
-[node name="ColdWaterBtn" type="Button" parent="RootVBox/ControlsRow"]
+[node name="CoolTowelBtn" type="Button" parent="RootVBox/ControlsVBox/ControlsRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-theme_override_font_sizes/font_size = 26
-text = "💧 兑凉水 (-1.6°C)"
+theme_override_font_sizes/font_size = 21
+text = "轻敷凉巾 [2]"
+
+[node name="PlaceYuzuBtn" type="Button" parent="RootVBox/ControlsVBox/ControlsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 21
+text = "分配柚子 [3]"
+
+[node name="PhotoBtn" type="Button" parent="RootVBox/ControlsVBox"]
+visible = false
+custom_minimum_size = Vector2(0, 74)
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "咔嚓！拍水豚柚子纪念合照 [回车]"

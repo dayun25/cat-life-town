@@ -8,15 +8,17 @@ signal ledger_opened(panel: Control)
 
 const LEDGER_PANEL_SCRIPT := preload("res://ui/daily_ledger_panel.gd")
 
+var external_ledger_handler: bool = false
+
 var _overlay_parent: Node = null
 var _active_ledger: Control = null
 var _signals_connected: bool = false
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(248.0, 48.0)
+	custom_minimum_size = Vector2(240.0, 56.0)
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	add_theme_font_size_override("font_size", 20)
+	add_theme_font_size_override("font_size", 21)
 	pressed.connect(_on_pressed)
 	_connect_manager_signals()
 	refresh_display()
@@ -31,6 +33,10 @@ func _exit_tree() -> void:
 		if TimeWeatherManager.day_ended.is_connected(_on_day_ended):
 			TimeWeatherManager.day_ended.disconnect(_on_day_ended)
 		_signals_connected = false
+	if _active_ledger != null and is_instance_valid(_active_ledger):
+		if _active_ledger.has_signal("closed") and _active_ledger.is_connected("closed", _on_ledger_closed):
+			_active_ledger.disconnect("closed", _on_ledger_closed)
+	_active_ledger = null
 
 
 ## 可选：由外部（如 TownWorld）指定弹窗挂载的 OverlayLayer
@@ -64,6 +70,11 @@ func open_daily_ledger() -> Control:
 		_active_ledger.move_to_front()
 		return _active_ledger
 
+	var host: Node = _resolve_overlay_host()
+	# 若同层已有其他模态弹窗开启，避免叠层冲突（与主城弹窗互斥保持一致）
+	if _overlay_parent != null and is_instance_valid(_overlay_parent) and _overlay_parent.get_child_count() > 0:
+		return null
+
 	var panel: Control = LEDGER_PANEL_SCRIPT.new() as Control
 	var summary: Dictionary = {}
 	if TimeWeatherManager != null:
@@ -73,16 +84,17 @@ func open_daily_ledger() -> Control:
 			summary = TimeWeatherManager.get_live_ledger_summary()
 	panel.call("setup", summary)
 
-	var host: Node = _resolve_overlay_host()
 	if host != null:
 		host.add_child(panel)
 	_active_ledger = panel
-	panel.closed.connect(func() -> void:
-		if _active_ledger == panel:
-			_active_ledger = null
-	)
+	if panel.has_signal("closed"):
+		panel.connect("closed", _on_ledger_closed)
 	ledger_opened.emit(panel)
 	return panel
+
+
+func _on_ledger_closed() -> void:
+	_active_ledger = null
 
 
 func _apply_phase_pill_style(phase_id: String) -> void:
@@ -108,10 +120,10 @@ func _apply_phase_pill_style(phase_id: String) -> void:
 			bg_hover = Color("#E7EEFC")
 			bg_pressed = Color("#C4D1EB")
 
-	add_theme_stylebox_override("normal", StorybookUI.make_button_box(bg_normal, StorybookUI.COL_INK, 4, 18, 16.0, 6.0, 2))
-	add_theme_stylebox_override("hover", StorybookUI.make_button_box(bg_hover, StorybookUI.COL_INK, 4, 18, 16.0, 6.0, 3))
-	add_theme_stylebox_override("pressed", StorybookUI.make_button_box(bg_pressed, StorybookUI.COL_INK, 2, 18, 16.0, 8.0, 1))
-	add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	add_theme_stylebox_override("normal", StorybookUI.make_button_box(bg_normal, StorybookUI.COL_INK, 4, 18, 14.0, 6.0, 2))
+	add_theme_stylebox_override("hover", StorybookUI.make_button_box(bg_hover, StorybookUI.COL_INK, 4, 18, 14.0, 6.0, 3))
+	add_theme_stylebox_override("pressed", StorybookUI.make_button_box(bg_pressed, StorybookUI.COL_INK, 2, 18, 14.0, 8.0, 1))
+	add_theme_stylebox_override("focus", StorybookUI.make_focus_box(18))
 	add_theme_color_override("font_color", StorybookUI.COL_INK)
 	add_theme_color_override("font_hover_color", StorybookUI.COL_INK)
 	add_theme_color_override("font_pressed_color", StorybookUI.COL_INK)
@@ -154,7 +166,8 @@ func _on_pressed() -> void:
 	if AudioManager != null:
 		AudioManager.play_sfx("ui_click")
 	badge_clicked.emit()
-	open_daily_ledger()
+	if not external_ledger_handler:
+		open_daily_ledger()
 
 
 func _on_phase_changed(_phase_id: String, _display_name: String, _tint: Color) -> void:

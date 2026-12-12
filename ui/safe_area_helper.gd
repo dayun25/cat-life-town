@@ -5,13 +5,120 @@ extends RefCounted
 ## - 修复桌面端 DisplayServer.get_display_safe_area() 返回显示器工作区坐标导致 UI 右偏的问题
 ## - 在 Android / iOS 真机上精确换算刘海屏、挖孔屏、圆角与底部手势条安全区
 ## - 支持 16:9、19.5:9、20:9、21:9 全面屏及折叠屏/平板居中限宽（防止宽屏按钮拉变形）
+## - 绑定控件生命周期，节点离开场景树时自动断开 viewport.size_changed，避免已释放对象回调报错与连接泄漏
 
 const _META_BASE_OFFSETS := &"_safe_area_base_offsets"
 const _META_MAX_WIDTH := &"_safe_area_max_width"
+const _META_MAX_HEIGHT := &"_safe_area_max_height"
 const _META_BOUND_VIEWPORT := &"_safe_area_bound_viewport"
+const _META_BINDING_REF := &"_safe_area_binding_ref"
 
 const DEFAULT_MINIGAME_MAX_W: float = 1040.0
 const DEFAULT_HUD_MAX_W: float = 980.0
+
+
+class _ControlResizeBinding extends RefCounted:
+	var ctrl_ref: WeakRef
+	var vp_ref: WeakRef
+
+	func _init(ctrl: Control, vp: Viewport) -> void:
+		ctrl_ref = weakref(ctrl)
+		vp_ref = weakref(vp)
+
+	func on_viewport_resized() -> void:
+		var ctrl: Control = ctrl_ref.get_ref() as Control
+		if ctrl == null or not is_instance_valid(ctrl) or not ctrl.is_inside_tree():
+			detach()
+			return
+		SafeAreaHelper._apply_full_rect_offsets(ctrl)
+
+	func on_ctrl_exiting() -> void:
+		detach()
+
+	func detach() -> void:
+		var vp: Viewport = vp_ref.get_ref() as Viewport
+		if vp != null and is_instance_valid(vp):
+			if vp.size_changed.is_connected(on_viewport_resized):
+				vp.size_changed.disconnect(on_viewport_resized)
+		var ctrl: Control = ctrl_ref.get_ref() as Control
+		if ctrl != null and is_instance_valid(ctrl):
+			if ctrl.tree_exiting.is_connected(on_ctrl_exiting):
+				ctrl.tree_exiting.disconnect(on_ctrl_exiting)
+			if ctrl.has_meta(SafeAreaHelper._META_BOUND_VIEWPORT):
+				ctrl.remove_meta(SafeAreaHelper._META_BOUND_VIEWPORT)
+			if ctrl.has_meta(SafeAreaHelper._META_BINDING_REF):
+				ctrl.remove_meta(SafeAreaHelper._META_BINDING_REF)
+
+
+class _HudResizeBinding extends RefCounted:
+	var anchor_ref: WeakRef
+	var vp_ref: WeakRef
+	var top_bar_ref: WeakRef
+	var toast_ref: WeakRef
+	var bottom_bar_ref: WeakRef
+	var extra_top_refs: Array[WeakRef] = []
+	var extra_bottom_refs: Array[WeakRef] = []
+	var max_width: float = SafeAreaHelper.DEFAULT_HUD_MAX_W
+
+	func _init(
+		anchor_ctrl: Control,
+		vp: Viewport,
+		top_bar: Control,
+		toast_label: Control,
+		bottom_bar: Control,
+		extra_bottom_controls: Array[Control],
+		p_max_width: float,
+		extra_top_controls: Array[Control]
+	) -> void:
+		anchor_ref = weakref(anchor_ctrl)
+		vp_ref = weakref(vp)
+		top_bar_ref = weakref(top_bar) if top_bar != null else null
+		toast_ref = weakref(toast_label) if toast_label != null else null
+		bottom_bar_ref = weakref(bottom_bar) if bottom_bar != null else null
+		max_width = p_max_width
+		for c in extra_top_controls:
+			if c != null:
+				extra_top_refs.append(weakref(c))
+		for c in extra_bottom_controls:
+			if c != null:
+				extra_bottom_refs.append(weakref(c))
+
+	func on_viewport_resized() -> void:
+		var anchor: Control = anchor_ref.get_ref() as Control
+		if anchor == null or not is_instance_valid(anchor) or not anchor.is_inside_tree():
+			detach()
+			return
+		var top_bar: Control = top_bar_ref.get_ref() as Control if top_bar_ref != null else null
+		var toast_label: Control = toast_ref.get_ref() as Control if toast_ref != null else null
+		var bottom_bar: Control = bottom_bar_ref.get_ref() as Control if bottom_bar_ref != null else null
+		var extra_top: Array[Control] = []
+		for r in extra_top_refs:
+			var c: Control = r.get_ref() as Control
+			if c != null and is_instance_valid(c):
+				extra_top.append(c)
+		var extra_bottom: Array[Control] = []
+		for r in extra_bottom_refs:
+			var c: Control = r.get_ref() as Control
+			if c != null and is_instance_valid(c):
+				extra_bottom.append(c)
+		SafeAreaHelper._apply_town_hud_offsets(top_bar, toast_label, bottom_bar, extra_bottom, max_width, extra_top)
+
+	func on_anchor_exiting() -> void:
+		detach()
+
+	func detach() -> void:
+		var vp: Viewport = vp_ref.get_ref() as Viewport
+		if vp != null and is_instance_valid(vp):
+			if vp.size_changed.is_connected(on_viewport_resized):
+				vp.size_changed.disconnect(on_viewport_resized)
+		var anchor: Control = anchor_ref.get_ref() as Control
+		if anchor != null and is_instance_valid(anchor):
+			if anchor.tree_exiting.is_connected(on_anchor_exiting):
+				anchor.tree_exiting.disconnect(on_anchor_exiting)
+			if anchor.has_meta(SafeAreaHelper._META_BOUND_VIEWPORT):
+				anchor.remove_meta(SafeAreaHelper._META_BOUND_VIEWPORT)
+			if anchor.has_meta(SafeAreaHelper._META_BINDING_REF):
+				anchor.remove_meta(SafeAreaHelper._META_BINDING_REF)
 
 
 static func get_viewport_insets(viewport: Viewport) -> Dictionary:
@@ -74,29 +181,48 @@ static func _compute_horizontal_center_pad(viewport: Viewport, left_pad: float, 
 	return 0.0
 
 
-## 适用于全屏容器（小游戏 RootVBox / 弹窗容器）：同时应用安全区 + 宽屏/折叠屏居中限宽
+## 计算在当前视口高度下，为保证居中弹窗不超过 max_height 而需要增加的上下对称留白
+static func _compute_vertical_center_pad(viewport: Viewport, top_pad: float, bottom_pad: float, max_height: float) -> float:
+	if viewport == null or max_height <= 0.0:
+		return 0.0
+	var vp_h: float = viewport.get_visible_rect().size.y
+	var usable_h: float = vp_h - top_pad - bottom_pad
+	if usable_h > max_height:
+		return (usable_h - max_height) * 0.5
+	return 0.0
+
+
+## 适用于全屏容器（小游戏 RootVBox / 弹窗容器）：同时应用全屏锚点、安全区与宽屏/超长屏居中限宽/限高
 static func apply_to_control(
 	ctrl: Control,
 	base_left: float = 20.0,
 	base_top: float = 20.0,
 	base_right: float = -20.0,
 	base_bottom: float = -20.0,
-	max_width: float = DEFAULT_MINIGAME_MAX_W
+	max_width: float = DEFAULT_MINIGAME_MAX_W,
+	max_height: float = 0.0
 ) -> void:
 	if ctrl == null or not is_instance_valid(ctrl):
 		return
 
+	# 确保目标控件具备全屏锚点，避免动态节点未重置锚点/偏移时塌陷为 0x0
+	ctrl.anchor_left = 0.0
+	ctrl.anchor_top = 0.0
+	ctrl.anchor_right = 1.0
+	ctrl.anchor_bottom = 1.0
+
 	ctrl.set_meta(_META_BASE_OFFSETS, [base_left, base_top, base_right, base_bottom])
 	ctrl.set_meta(_META_MAX_WIDTH, max_width)
+	ctrl.set_meta(_META_MAX_HEIGHT, max_height)
 	_apply_full_rect_offsets(ctrl)
 
 	var viewport: Viewport = ctrl.get_viewport()
 	if viewport != null and not ctrl.has_meta(_META_BOUND_VIEWPORT):
+		var binding := _ControlResizeBinding.new(ctrl, viewport)
 		ctrl.set_meta(_META_BOUND_VIEWPORT, true)
-		viewport.size_changed.connect(func() -> void:
-			if is_instance_valid(ctrl):
-				_apply_full_rect_offsets(ctrl)
-		)
+		ctrl.set_meta(_META_BINDING_REF, weakref(binding))
+		viewport.size_changed.connect(binding.on_viewport_resized)
+		ctrl.tree_exiting.connect(binding.on_ctrl_exiting, Object.CONNECT_ONE_SHOT)
 
 
 ## 适用于主城顶部/底部浮动栏（支持动态多个顶部/底部控件同步响应窗口尺寸与比例变化）
@@ -123,11 +249,29 @@ static func apply_to_town_hud(
 	_apply_town_hud_offsets(top_bar, toast_label, bottom_bar, extra_bottom_controls, max_width, extra_top_controls)
 
 	var viewport: Viewport = anchor_ctrl.get_viewport()
-	if viewport != null and not anchor_ctrl.has_meta(_META_BOUND_VIEWPORT):
-		anchor_ctrl.set_meta(_META_BOUND_VIEWPORT, true)
-		viewport.size_changed.connect(func() -> void:
-			_apply_town_hud_offsets(top_bar, toast_label, bottom_bar, extra_bottom_controls, max_width, extra_top_controls)
+	if viewport != null:
+		# 若重复调用则先清理旧绑定，确保不会堆积重复连接
+		if anchor_ctrl.has_meta(_META_BINDING_REF):
+			var old_ref: Variant = anchor_ctrl.get_meta(_META_BINDING_REF)
+			if old_ref is WeakRef:
+				var old_binding: Variant = (old_ref as WeakRef).get_ref()
+				if old_binding != null and old_binding.has_method("detach"):
+					old_binding.call("detach")
+
+		var binding := _HudResizeBinding.new(
+			anchor_ctrl,
+			viewport,
+			top_bar,
+			toast_label,
+			bottom_bar,
+			extra_bottom_controls,
+			max_width,
+			extra_top_controls
 		)
+		anchor_ctrl.set_meta(_META_BOUND_VIEWPORT, true)
+		anchor_ctrl.set_meta(_META_BINDING_REF, weakref(binding))
+		viewport.size_changed.connect(binding.on_viewport_resized)
+		anchor_ctrl.tree_exiting.connect(binding.on_anchor_exiting, Object.CONNECT_ONE_SHOT)
 
 
 static func _apply_full_rect_offsets(ctrl: Control) -> void:
@@ -137,15 +281,35 @@ static func _apply_full_rect_offsets(ctrl: Control) -> void:
 	var insets: Dictionary = get_viewport_insets(viewport)
 	var base: Array = ctrl.get_meta(_META_BASE_OFFSETS, [ctrl.offset_left, ctrl.offset_top, ctrl.offset_right, ctrl.offset_bottom])
 	var max_w: float = float(ctrl.get_meta(_META_MAX_WIDTH, DEFAULT_MINIGAME_MAX_W))
+	var max_h: float = float(ctrl.get_meta(_META_MAX_HEIGHT, 0.0))
 
-	var eff_left: float = float(base[0]) + float(insets["left"])
-	var eff_right_pad: float = absf(float(base[2])) + float(insets["right"])
+	var base_l: float = float(base[0])
+	var base_t: float = float(base[1])
+	var base_r_pad: float = absf(float(base[2]))
+	var base_b_pad: float = absf(float(base[3]))
+
+	# 短屏/窄屏窗口自适应收缩基础边距，避免边距挤占内容与关闭按钮空间
+	if viewport != null:
+		var vp_size: Vector2 = viewport.get_visible_rect().size
+		if vp_size.x > 0.0 and vp_size.x < 520.0:
+			base_l = minf(base_l, 12.0)
+			base_r_pad = minf(base_r_pad, 12.0)
+		if vp_size.y > 0.0 and vp_size.y < 1000.0:
+			var max_v_pad: float = maxf(16.0, vp_size.y * 0.045)
+			base_t = minf(base_t, max_v_pad)
+			base_b_pad = minf(base_b_pad, max_v_pad)
+
+	var eff_left: float = base_l + float(insets["left"])
+	var eff_right_pad: float = base_r_pad + float(insets["right"])
+	var eff_top: float = base_t + float(insets["top"])
+	var eff_bottom_pad: float = base_b_pad + float(insets["bottom"])
 	var extra_h: float = _compute_horizontal_center_pad(viewport, eff_left, eff_right_pad, max_w)
+	var extra_v: float = _compute_vertical_center_pad(viewport, eff_top, eff_bottom_pad, max_h)
 
 	ctrl.offset_left = eff_left + extra_h
-	ctrl.offset_top = float(base[1]) + float(insets["top"])
+	ctrl.offset_top = eff_top + extra_v
 	ctrl.offset_right = -(eff_right_pad + extra_h)
-	ctrl.offset_bottom = float(base[3]) - float(insets["bottom"])
+	ctrl.offset_bottom = -(eff_bottom_pad + extra_v)
 
 
 static func _apply_town_hud_offsets(
@@ -174,7 +338,7 @@ static func _apply_town_hud_offsets(
 			top_list.append(c)
 
 	for ctrl in top_list:
-		if not is_instance_valid(ctrl):
+		if not is_instance_valid(ctrl) or not ctrl.has_meta(_META_BASE_OFFSETS):
 			continue
 		var base: Array = ctrl.get_meta(_META_BASE_OFFSETS)
 		var eff_l: float = float(base[0]) + left_inset
@@ -185,7 +349,7 @@ static func _apply_town_hud_offsets(
 		ctrl.offset_right = -(eff_r + extra_h)
 		ctrl.offset_bottom = float(base[3]) + top_inset
 
-	if toast_label != null and is_instance_valid(toast_label):
+	if toast_label != null and is_instance_valid(toast_label) and toast_label.has_meta(_META_BASE_OFFSETS):
 		var base: Array = toast_label.get_meta(_META_BASE_OFFSETS)
 		var eff_l: float = float(base[0]) + left_inset
 		var eff_r: float = absf(float(base[2])) + right_inset
@@ -203,7 +367,7 @@ static func _apply_town_hud_offsets(
 			bottom_list.append(c)
 
 	for ctrl in bottom_list:
-		if not is_instance_valid(ctrl):
+		if not is_instance_valid(ctrl) or not ctrl.has_meta(_META_BASE_OFFSETS):
 			continue
 		var base: Array = ctrl.get_meta(_META_BASE_OFFSETS)
 		var eff_l: float = float(base[0]) + left_inset
@@ -218,7 +382,8 @@ static func _apply_town_hud_offsets(
 static func _record_base_offsets(ctrl: Control) -> void:
 	if ctrl == null or not is_instance_valid(ctrl):
 		return
-	ctrl.set_meta(_META_BASE_OFFSETS, [ctrl.offset_left, ctrl.offset_top, ctrl.offset_right, ctrl.offset_bottom])
+	if not ctrl.has_meta(_META_BASE_OFFSETS):
+		ctrl.set_meta(_META_BASE_OFFSETS, [ctrl.offset_left, ctrl.offset_top, ctrl.offset_right, ctrl.offset_bottom])
 
 
 static func _is_mobile_platform() -> bool:

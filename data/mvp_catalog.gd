@@ -54,6 +54,18 @@ static func get_all_buildings() -> Dictionary:
 		"decor_cat_tree", "猫爬架广场", "decor", Vector2i(1, 1), 80,
 		4.0, 0.0, Color("#D8B88C"), Color("#9ED8BE"), ""
 	)
+	result["decor_bench"] = _make_building(
+		"decor_bench", "晒太阳长椅", "decor", Vector2i.ONE, 90, 0.0, 0.0, Color("#DEA677"), Color("#EFA960"), "",
+		"空闲的居民会在长椅歇脚，夜里也能在这里打盹。"
+	)
+	result["decor_flowers"] = _make_building(
+		"decor_flowers", "蝴蝶花箱", "decor", Vector2i.ONE, 120, 0.0, 0.0, Color("#EF9B72"), Color("#6CA987"), "",
+		"花香引来蝴蝶，爱玩的居民会停下脚步扑蝶。"
+	)
+	result["decor_lanterns"] = _make_building(
+		"decor_lanterns", "暖灯小径", "decor", Vector2i.ONE, 160, 0.0, 0.0, Color("#E79A60"), Color("#FBD381"), "",
+		"夜间居民会来赏灯，附近的店铺享有夜市加成。"
+	)
 	result["housing_cat_house"] = _make_building(
 		"housing_cat_house", "猫窝民宅", "housing", Vector2i(2, 2), 180,
 		0.0, 0.0, Color("#F3DFC1"), Color("#D97A54"), "",

@@ -83,7 +83,7 @@ const FALLBACK_BUILDING_NAMES: Dictionary = {
 	"shop_grilled_fish": "炙烤小鱼干摊",
 	"shop_dog_bbq": "汪汪大骨头烧烤摊",
 	"producer_garden": "暖阳小菜园",
-	"producer_harbor": "海港补给站",
+	"producer_supply_dock": "海港补给站",
 	"decor_cat_tree": "猫爬架广场",
 }
 
@@ -184,6 +184,8 @@ func get_income_multiplier(building_id: String) -> float:
 		"rainy":
 			if building_id == "shop_cat_meal":
 				weather_mult = 1.30
+			else:
+				weather_mult = float(PackLoader.shop_features(building_id).get("rain", 1.0))
 		"sakura":
 			weather_mult = 1.25
 
@@ -437,6 +439,8 @@ func _pick_star_shop_id() -> String:
 
 
 func _resolve_building_name(building_id: String) -> String:
+	if building_id.contains("#"):
+		return "%s · %s店" % [_resolve_building_name(building_id.get_slice("#", 0)), building_id.get_slice("#", 1)]
 	if building_id == "":
 		return ""
 	if GameManager != null and GameManager.building_catalog.has(building_id):

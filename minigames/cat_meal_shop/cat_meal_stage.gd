@@ -5,12 +5,14 @@ extends Control
 signal meat_chopped(meat_id: String)
 
 var customer_species: SpeciesData
-var reaction_state: String = "waiting" # "waiting" | "sniff" | "happy" | "catnip" | "bury"
+var customer_is_vip: bool = false
+var is_festival: bool = false
+var reaction_state: String = "waiting" # "waiting" | "sniff" | "happy" | "catnip" | "confused" | "bury"
 var reaction_time: float = 0.0
 
 var board_meat: String = "" # "" | "salmon" | "chicken" | "duck"
 var chop_count: int = 0
-const CHOPS_REQUIRED: int = 2
+var chops_required: int = 2
 var _last_slash_time: float = -1.0
 var _slash_points: PackedVector2Array = PackedVector2Array()
 var _slash_fade: float = 0.0
@@ -35,11 +37,24 @@ func _get_tex(path: String) -> Texture2D:
 	return null
 
 
-func set_customer(species: SpeciesData) -> void:
+func set_customer(species: SpeciesData, is_vip: bool = false) -> void:
 	customer_species = species
+	customer_is_vip = is_vip
 	reaction_state = "waiting"
 	reaction_time = 0.0
 	queue_redraw()
+
+
+func chop_once_from_keyboard() -> void:
+	if board_meat == "" or reaction_state != "waiting":
+		return
+	var br := _get_board_rect()
+	_slash_points = PackedVector2Array([
+		br.get_center() + Vector2(-42.0, -34.0),
+		br.get_center() + Vector2(42.0, 34.0),
+	])
+	_slash_fade = 1.0
+	_register_chop()
 
 
 func play_reaction(state: String) -> void:
@@ -77,6 +92,8 @@ func _process(delta: float) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if MiniGameHelper.is_emulated_mouse(event):
+		return
 	if board_meat == "" or reaction_state != "waiting":
 		return
 	var board_rect := _get_board_rect()
@@ -120,9 +137,9 @@ func _gui_input(event: InputEvent) -> void:
 func _register_chop() -> void:
 	_last_slash_time = _anim_t
 	chop_count += 1
-	AudioManager.play_sfx("chop_meat", -1.5, 0.09)
+	MiniGameHelper.play_sfx_safe("chop_meat", -1.5, 0.09)
 	Input.vibrate_handheld(15)
-	if chop_count >= CHOPS_REQUIRED:
+	if chop_count >= chops_required:
 		var finished_meat := board_meat
 		board_meat = ""
 		chop_count = 0
@@ -130,8 +147,13 @@ func _register_chop() -> void:
 		meat_chopped.emit(finished_meat)
 
 
+func _stage_scale() -> float:
+	return clampf(minf(size.x / 720.0, size.y / 620.0), 0.56, 1.15)
+
+
 func _get_board_rect() -> Rect2:
-	return Rect2(Vector2(28, size.y * 0.44), Vector2(size.x * 0.44, size.y * 0.42))
+	var pad := clampf(size.x * 0.035, 14.0, 28.0)
+	return Rect2(Vector2(pad, size.y * 0.45), Vector2(size.x * 0.43, size.y * 0.40))
 
 
 func _get_bowl_center() -> Vector2:
@@ -145,13 +167,13 @@ func _draw() -> void:
 	for wx in range(0, int(size.x), 56):
 		draw_rect(Rect2(Vector2(wx, 0), Vector2(28, size.y * 0.40)), Color("#FCEFD8", 0.55), true)
 
-	var counter_y := size.y * 0.40
+	var counter_y := size.y * 0.42
 	draw_rect(Rect2(Vector2(0, counter_y), Vector2(size.x, size.y - counter_y)), Color("#EBD2AF"), true)
-	draw_rect(Rect2(Vector2(0, counter_y), Vector2(size.x, 14)), Color("#D8B488"), true)
+	draw_rect(Rect2(Vector2(0, counter_y), Vector2(size.x, 12)), Color("#D8B488"), true)
 	draw_line(Vector2(0, counter_y), Vector2(size.x, counter_y), OUTLINE, 3.0)
 
-	# 1. 上半区：正式绘本顾客小猫
-	_draw_customer_cat(Vector2(size.x * 0.18, counter_y - 4.0))
+	# 1. 上半区：正式绘本顾客小猫（含 VIP 金冠）
+	_draw_customer_cat(Vector2(size.x * 0.165, counter_y - 4.0))
 
 	# 2. 左下区：木质切菜砧板
 	_draw_cutting_board(_get_board_rect())
@@ -183,27 +205,45 @@ func _draw_customer_cat(base_pos: Vector2) -> void:
 		"catnip":
 			rot = PI + sin(reaction_time * 16.0) * 0.18 # 翻肚皮打滚！
 			offset.y = -32.0 + sin(reaction_time * 14.0) * 8.0
+		"confused":
+			rot = sin(reaction_time * 10.0) * 0.16 # 歪头疑惑（加了奇怪多余配料）
+			offset.y = -4.0
 		"bury":
-			offset.x = -26.0 # 嫌弃后退
+			offset.x = -24.0 # 嫌弃后退
 			rot = -0.10
 
 	var sp_id := customer_species.species_id if customer_species else "cat_ragdoll"
-	var cat_tex := _get_tex("res://assets/textures/species/%s.png" % sp_id)
+	var cat_tex := MiniGameHelper.load_species_texture(sp_id)
+	var sc := _stage_scale()
 
 	if cat_tex != null:
-		var draw_size := Vector2(215, 215)
-		var pivot := base_pos + Vector2(0, -85) + offset
+		var draw_size := Vector2(188.0, 188.0) * sc
+		var pivot := base_pos + Vector2(0, -draw_size.y * 0.42) + offset
 		draw_set_transform(pivot, rot, Vector2(sx, sy))
 		var dest := Rect2(-draw_size * 0.5, draw_size)
 		draw_texture_rect(cat_tex, dest, false)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if customer_is_vip:
+			var cr := pivot + Vector2(0.0, -draw_size.y * 0.46)
+			draw_colored_polygon(PackedVector2Array([
+				cr + Vector2(-18, 8), cr + Vector2(-14, -10), cr + Vector2(-5, 0),
+				cr + Vector2(0, -14), cr + Vector2(5, 0), cr + Vector2(14, -10), cr + Vector2(18, 8)
+			]), Color("#FFD147"))
+			draw_polyline(PackedVector2Array([
+				cr + Vector2(-18, 8), cr + Vector2(-14, -10), cr + Vector2(-5, 0),
+				cr + Vector2(0, -14), cr + Vector2(5, 0), cr + Vector2(14, -10), cr + Vector2(18, 8), cr + Vector2(-18, 8)
+			]), OUTLINE, 2.5, true)
 	else:
 		# 缺省几何兜底
 		var primary := customer_species.primary_color if customer_species else Color("#F5EFE6")
 		draw_set_transform(base_pos + offset, rot, Vector2(sx, sy))
-		draw_circle(Vector2(0, -68), 44.0, primary)
-		draw_arc(Vector2(0, -68), 44.0, 0.0, TAU, 32, OUTLINE, 3.0, true)
+		draw_circle(Vector2(0, -64.0 * sc), 40.0 * sc, primary)
+		draw_arc(Vector2(0, -64.0 * sc), 40.0 * sc, 0.0, TAU, 32, OUTLINE, 3.0, true)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	if reaction_state == "confused":
+		var q_font: Font = MiniGameHelper.get_stage_font(self)
+		draw_string(q_font, base_pos + Vector2(36.0 * sc, -135.0 * sc), "？", HORIZONTAL_ALIGNMENT_LEFT, 40.0, 32, Color("#C26A18"))
 
 	# 情绪粒子与演出贴纸
 	if reaction_state == "bury":
@@ -241,38 +281,39 @@ func _draw_cutting_board(rect: Rect2) -> void:
 	if board_meat != "":
 		var mc := rect.get_center()
 		var meat_tex := _get_tex("res://assets/textures/food/food_%s.png" % board_meat)
+		var m_sz: float = clampf(minf(rect.size.x * 0.62, rect.size.y * 0.78), 86.0, 168.0)
 		if meat_tex != null:
-			var sz := Vector2(175, 175)
+			var sz := Vector2(m_sz, m_sz)
 			if chop_count >= 1:
-				# 切 1 刀后微微裂开两半的动效
 				draw_texture_rect(meat_tex, Rect2(mc - sz * 0.5 + Vector2(-8, 0), sz), false)
-				draw_line(mc + Vector2(0, -54), mc + Vector2(0, 54), Color("#FFF8EC"), 5.5)
+				draw_line(mc + Vector2(0, -m_sz * 0.34), mc + Vector2(0, m_sz * 0.34), Color("#FFF8EC"), 5.5)
 			else:
 				draw_texture_rect(meat_tex, Rect2(mc - sz * 0.5, sz), false)
 		else:
 			var col := _meat_color(board_meat)
-			var r := Rect2(mc - Vector2(64, 34), Vector2(128, 68))
+			var r := Rect2(mc - Vector2(56, 30), Vector2(112, 60))
 			draw_rect(r, col, true)
 			draw_rect(r, OUTLINE, false, 3.0)
 			if chop_count >= 1:
-				draw_line(mc + Vector2(0, -36), mc + Vector2(0, 36), Color("#FFF8EC"), 5.0)
+				draw_line(mc + Vector2(0, -34), mc + Vector2(0, 34), Color("#FFF8EC"), 5.0)
 
 
 func _draw_cat_bowl(center: Vector2) -> void:
+	var sc := _stage_scale()
 	# 脚底椭圆阴影
-	draw_set_transform(center + Vector2(0, 54), 0.0, Vector2(1.0, 0.34))
-	draw_circle(Vector2.ZERO, 108.0, Color("#4A3525", 0.16))
+	draw_set_transform(center + Vector2(0, 48.0 * sc), 0.0, Vector2(1.0, 0.34))
+	draw_circle(Vector2.ZERO, 96.0 * sc, Color("#4A3525", 0.16))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	var bowl_tex := _get_tex("res://assets/textures/props/prop_cat_bowl.png")
 	if bowl_tex != null:
-		var b_sz := Vector2(246, 246)
+		var b_sz := Vector2(224.0, 224.0) * sc
 		draw_texture_rect(bowl_tex, Rect2(center - b_sz * 0.5 + Vector2(0, 4), b_sz), false)
 	else:
-		draw_circle(center + Vector2(0, 14), 84.0, Color("#F4B6C2"))
-		draw_arc(center + Vector2(0, 14), 84.0, 0.0, TAU, 36, OUTLINE, 3.0, true)
-		draw_circle(center, 74.0, Color("#FFFBF4"))
-		draw_arc(center, 74.0, 0.0, TAU, 36, OUTLINE, 2.5, true)
+		draw_circle(center + Vector2(0, 12.0 * sc), 76.0 * sc, Color("#F4B6C2"))
+		draw_arc(center + Vector2(0, 12.0 * sc), 76.0 * sc, 0.0, TAU, 36, OUTLINE, 3.0, true)
+		draw_circle(center, 66.0 * sc, Color("#FFFBF4"))
+		draw_arc(center, 66.0 * sc, 0.0, TAU, 36, OUTLINE, 2.5, true)
 
 	# 层叠渲染碗里已放食材（在碗口奶油区域内整齐呈现）
 	var food_center := center + Vector2(0, -14)

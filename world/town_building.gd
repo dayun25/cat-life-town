@@ -9,6 +9,9 @@ const TEXTURE_DIR := "res://assets/textures/buildings/"
 
 # 每座建筑的贴图缩放与微调偏移（相对于占地最前格底部顶点 p_front），保证严丝合缝踩在 2:1 菱形格上
 const SPRITE_TUNING: Dictionary = {
+	"decor_bench": {"scale": 0.31, "offset_y": 5.0, "label_y": -124.0},
+	"decor_flowers": {"scale": 0.30, "offset_y": 6.0, "label_y": -110.0},
+	"decor_lanterns": {"scale": 0.34, "offset_y": 3.0, "label_y": -146.0},
 	"shop_cat_meal": {"scale": 0.59, "offset_y": 8.0, "label_y": -250.0},
 	"shop_grooming": {"scale": 0.59, "offset_y": 8.0, "label_y": -248.0},
 	"shop_grilled_fish": {"scale": 0.60, "offset_y": 6.0, "label_y": -255.0},
@@ -23,12 +26,14 @@ const SPRITE_TUNING: Dictionary = {
 	"housing_cat_house": {"scale": 0.59, "offset_y": 8.0, "label_y": -252.0},
 }
 
+var instance_id: String = ""
 var data: BuildingData
 var grid_origin: Vector2i = Vector2i.ZERO
 var level: int = 1
 var is_fever: bool = false
 
 var _sprite: Sprite2D
+var _hit_mask: BitMap
 var _has_texture: bool = false
 var _label: Label
 var _badge: Label
@@ -77,6 +82,8 @@ func _setup_sprite() -> void:
 		_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		add_child(_sprite)
 
+	if _sprite.texture != tex:
+		_hit_mask = null
 	_sprite.texture = tex
 	var tex_size := tex.get_size()
 	var tune: Dictionary = SPRITE_TUNING.get(data.building_id, {})
@@ -92,6 +99,57 @@ func _setup_sprite() -> void:
 	_sprite.position = Vector2(0.0, IsoGrid.HALF_H + off_y)
 	_sprite.scale = Vector2(s, s)
 	_has_texture = true
+
+
+func setup_ghost(b_data: BuildingData) -> void:
+	data = b_data
+	_setup_sprite()
+	queue_redraw()
+
+
+func contains_art(point: Vector2) -> bool:
+	if not _has_texture:
+		var local := to_local(point)
+		var h := 52.0 if data.category == "decor" else 74.0
+		var left := Vector2(-IsoGrid.HALF_W * data.footprint.y, IsoGrid.HALF_H * (1 - data.footprint.y))
+		var right := Vector2(IsoGrid.HALF_W * data.footprint.x, IsoGrid.HALF_H * (1 - data.footprint.x))
+		var top := Vector2(0, -h)
+		var front := Vector2(0, IsoGrid.HALF_H)
+		return Geometry2D.is_point_in_polygon(local, PackedVector2Array([
+			front, right, right + top, left + right - front + top, left + top, left
+		]))
+	var local := _sprite.to_local(point)
+	var rect := _sprite.get_rect()
+	if not rect.has_point(local):
+		return false
+	# 同一贴图只读回一次。以实际 alpha 排除透明边缘，保留屋檐、招牌等突出部分。
+	if _hit_mask == null:
+		const KEY := &"town_alpha_mask"
+		var tex := _sprite.texture
+		if not tex.has_meta(KEY):
+			var img := tex.get_image()
+			if img == null or img.is_empty() or (img.is_compressed() and img.decompress() != OK):
+				return _sprite.is_pixel_opaque(local)
+			var mask := BitMap.new()
+			mask.create_from_image_alpha(img, 0.35)
+			tex.set_meta(KEY, mask)
+		_hit_mask = tex.get_meta(KEY)
+	var px := Vector2i((local - rect.position) / rect.size * Vector2(_hit_mask.get_size()))
+	return _hit_mask.get_bitv(px)
+
+
+func hit_test(point: Vector2) -> bool:
+	if contains_art(point):
+		return true
+	for tag: Label in [_label, _badge, _shortage_badge]:
+		if tag != null and tag.visible:
+			var local := tag.get_global_transform().affine_inverse() * point
+			if not Rect2(Vector2.ZERO, tag.size).has_point(local):
+				continue
+			var width := tag.get_theme_font("font").get_string_size(tag.text, HORIZONTAL_ALIGNMENT_LEFT, -1, tag.get_theme_font_size("font_size")).x
+			if Rect2((tag.size.x - width) * 0.5, 0, width, tag.size.y).has_point(local):
+				return true
+	return false
 
 
 func set_fever(active: bool) -> void:
@@ -180,7 +238,7 @@ func _build_labels() -> void:
 		_shortage_badge.custom_minimum_size = Vector2(168.0, 30.0)
 		_shortage_badge.add_theme_color_override("font_color", StorybookUI.COL_CREAM)
 		_shortage_badge.add_theme_font_size_override("font_size", 16)
-		var pill_sb := StorybookUI.make_panel_box(Color("#DF6B6B", 0.96), StorybookUI.COL_INK, 2, 14, 10.0, 3.0, 2)
+		var pill_sb := StorybookUI.make_panel_box(Color("#9A3942", 0.98), StorybookUI.COL_INK, 2, 14, 10.0, 3.0, 2)
 		_shortage_badge.add_theme_stylebox_override("normal", pill_sb)
 		add_child(_shortage_badge)
 	_shortage_badge.text = _shortage_text

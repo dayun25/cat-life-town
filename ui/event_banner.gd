@@ -1,7 +1,7 @@
 class_name EventBanner
 extends PanelContainer
 
-## 限时小镇节庆 / VIP 探店 / 雨天奇遇浮动横幅（高度 ~52px，贴合 StatusStrip 下方不遮挡主城）
+## 限时小镇节庆 / VIP 探店 / 雨天奇遇浮动横幅（高度 ~56px，贴合 StatusStrip 下方不遮挡主城）
 ## 自动订阅 EventManager.event_started 与 event_ended，无活跃事件时自动隐藏。
 
 signal vip_focus_requested(shop_id: String)
@@ -26,7 +26,7 @@ func _get_autoload(autoload_name: String) -> Node:
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(0.0, 52.0)
+	custom_minimum_size = Vector2(0.0, 62.0)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 	_build_ui()
@@ -35,6 +35,9 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if _pop_tween != null and _pop_tween.is_running():
+		_pop_tween.kill()
+	_pop_tween = null
 	var em: Node = _get_autoload("EventManager")
 	if em != null:
 		if em.is_connected("event_started", _on_event_started):
@@ -108,7 +111,7 @@ func _build_ui() -> void:
 
 	_icon_pill = PanelContainer.new()
 	_icon_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_icon_pill.custom_minimum_size = Vector2(38.0, 32.0)
+	_icon_pill.custom_minimum_size = Vector2(36.0, 32.0)
 	hbox.add_child(_icon_pill)
 
 	_icon_label = Label.new()
@@ -124,7 +127,7 @@ func _build_ui() -> void:
 	_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title_label.clip_text = true
 	_title_label.add_theme_color_override("font_color", StorybookUI.COL_INK)
-	_title_label.add_theme_font_size_override("font_size", 19)
+	_title_label.add_theme_font_size_override("font_size", 21)
 	hbox.add_child(_title_label)
 
 	_timer_pill = PanelContainer.new()
@@ -135,14 +138,14 @@ func _build_ui() -> void:
 	_timer_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_timer_label.add_theme_color_override("font_color", StorybookUI.COL_INK)
-	_timer_label.add_theme_font_size_override("font_size", 18)
+	_timer_label.add_theme_font_size_override("font_size", 20)
 	_timer_label.text = "00:00"
 	_timer_pill.add_child(_timer_label)
 
 	_vip_btn = Button.new()
 	_vip_btn.text = "前往探店"
-	_vip_btn.custom_minimum_size = Vector2(106.0, 36.0)
-	_vip_btn.add_theme_font_size_override("font_size", 17)
+	_vip_btn.custom_minimum_size = Vector2(128.0, 54.0)
+	_vip_btn.add_theme_font_size_override("font_size", 20)
 	_vip_btn.visible = false
 	_vip_btn.pressed.connect(_on_vip_button_pressed)
 	StorybookUI.style_cta_button(_vip_btn, "gold", 12)
@@ -191,17 +194,20 @@ func _apply_event_data(event_data: Dictionary, animate_pop: bool) -> void:
 	_active_vip_shop_id = str(event_data.get("target_shop_id", ""))
 	visible = true
 
+	var title_txt: String = str(event_data.get("title", ""))
+	var cd_txt: String = format_countdown(float(event_data.get("remaining_sec", 0.0)))
 	if _title_label != null:
-		_title_label.text = str(event_data.get("title", ""))
+		_title_label.text = title_txt
 	if _timer_label != null:
-		_timer_label.text = format_countdown(float(event_data.get("remaining_sec", 0.0)))
+		_timer_label.text = cd_txt
+	tooltip_text = "%s（剩余 %s）" % [title_txt, cd_txt]
 
 	_apply_theme_for_event(event_id)
 
 	if _vip_btn != null:
 		_vip_btn.visible = event_id == "vip_visit" and not _active_vip_shop_id.is_empty()
 
-	if animate_pop and is_inside_tree():
+	if animate_pop and is_inside_tree() and DisplayServer.get_name() != "headless":
 		_play_pop_animation()
 	queue_redraw()
 
@@ -209,34 +215,32 @@ func _apply_event_data(event_data: Dictionary, animate_pop: bool) -> void:
 func _apply_theme_for_event(event_id: String) -> void:
 	match event_id:
 		"seafood_festival":
-			# 暖珊瑚金节庆框
 			add_theme_stylebox_override(
 				"panel",
-				StorybookUI.make_panel_box(Color("#FFECD2", 0.97), StorybookUI.COL_CORAL, 3, 18, 12.0, 6.0, 4)
+				StorybookUI.make_panel_box(Color("#FFECD2", 0.97), StorybookUI.COL_CORAL_DARK, 3, 18, 12.0, 4.0, 4)
 			)
 			if _icon_pill != null:
 				_icon_pill.add_theme_stylebox_override(
 					"panel",
-					StorybookUI.make_panel_box(StorybookUI.COL_CORAL, StorybookUI.COL_INK, 2, 11, 6.0, 2.0, 0)
+					StorybookUI.make_panel_box(StorybookUI.COL_CORAL_BTN, StorybookUI.COL_INK, 2, 11, 6.0, 2.0, 0)
 				)
 			if _icon_label != null:
 				_icon_label.text = "🎏"
-				_icon_label.add_theme_color_override("font_color", StorybookUI.COL_CREAM)
+				_icon_label.add_theme_color_override("font_color", StorybookUI.COL_BTN_TEXT_LIGHT)
 			if _title_label != null:
-				_title_label.add_theme_color_override("font_color", StorybookUI.COL_CORAL_DARK)
+				_title_label.add_theme_color_override("font_color", Color("#8C3216"))
 			if _timer_pill != null:
 				_timer_pill.add_theme_stylebox_override(
 					"panel",
 					StorybookUI.make_panel_box(Color("#FFF7E6", 0.95), StorybookUI.COL_CORAL_DARK, 2, 10, 8.0, 2.0, 0)
 				)
 			if _timer_label != null:
-				_timer_label.add_theme_color_override("font_color", StorybookUI.COL_CORAL_DARK)
+				_timer_label.add_theme_color_override("font_color", Color("#8C3216"))
 
 		"vip_visit":
-			# 皇家暖金 VIP 框
 			add_theme_stylebox_override(
 				"panel",
-				StorybookUI.make_panel_box(Color("#FFF4CE", 0.98), StorybookUI.COL_GOLD_DARK, 3, 18, 12.0, 6.0, 4)
+				StorybookUI.make_panel_box(Color("#FFF4CE", 0.98), StorybookUI.COL_GOLD_DARK, 3, 18, 12.0, 4.0, 4)
 			)
 			if _icon_pill != null:
 				_icon_pill.add_theme_stylebox_override(
@@ -247,45 +251,44 @@ func _apply_theme_for_event(event_id: String) -> void:
 				_icon_label.text = "⭐"
 				_icon_label.add_theme_color_override("font_color", StorybookUI.COL_INK)
 			if _title_label != null:
-				_title_label.add_theme_color_override("font_color", Color("#7A4D0B"))
+				_title_label.add_theme_color_override("font_color", Color("#6A3E05"))
 			if _timer_pill != null:
 				_timer_pill.add_theme_stylebox_override(
 					"panel",
 					StorybookUI.make_panel_box(Color("#FFF9E6", 0.96), StorybookUI.COL_GOLD_DARK, 2, 10, 8.0, 2.0, 0)
 				)
 			if _timer_label != null:
-				_timer_label.add_theme_color_override("font_color", Color("#7A4D0B"))
+				_timer_label.add_theme_color_override("font_color", Color("#6A3E05"))
 			if _vip_btn != null:
 				StorybookUI.style_cta_button(_vip_btn, "gold", 12)
 
 		"rainy_rare_stray":
-			# 清透雨天蓝框
 			add_theme_stylebox_override(
 				"panel",
-				StorybookUI.make_panel_box(Color("#E6F4FC", 0.97), Color("#4E8CB5"), 3, 18, 12.0, 6.0, 4)
+				StorybookUI.make_panel_box(Color("#E6F4FC", 0.97), Color("#326A91"), 3, 18, 12.0, 4.0, 4)
 			)
 			if _icon_pill != null:
 				_icon_pill.add_theme_stylebox_override(
 					"panel",
-					StorybookUI.make_panel_box(Color("#6EAAD1"), Color("#2E5C7A"), 2, 11, 6.0, 2.0, 0)
+					StorybookUI.make_panel_box(Color("#326A91"), Color("#1E4663"), 2, 11, 6.0, 2.0, 0)
 				)
 			if _icon_label != null:
 				_icon_label.text = "🌧"
-				_icon_label.add_theme_color_override("font_color", StorybookUI.COL_CREAM)
+				_icon_label.add_theme_color_override("font_color", StorybookUI.COL_BTN_TEXT_LIGHT)
 			if _title_label != null:
-				_title_label.add_theme_color_override("font_color", Color("#2B5470"))
+				_title_label.add_theme_color_override("font_color", Color("#1E4663"))
 			if _timer_pill != null:
 				_timer_pill.add_theme_stylebox_override(
 					"panel",
-					StorybookUI.make_panel_box(Color("#F4FAFE", 0.96), Color("#4E8CB5"), 2, 10, 8.0, 2.0, 0)
+					StorybookUI.make_panel_box(Color("#F4FAFE", 0.96), Color("#326A91"), 2, 10, 8.0, 2.0, 0)
 				)
 			if _timer_label != null:
-				_timer_label.add_theme_color_override("font_color", Color("#2B5470"))
+				_timer_label.add_theme_color_override("font_color", Color("#1E4663"))
 
 		_:
 			add_theme_stylebox_override(
 				"panel",
-				StorybookUI.make_panel_box(StorybookUI.COL_CREAM, StorybookUI.COL_INK, 2, 18, 12.0, 6.0, 3)
+				StorybookUI.make_panel_box(StorybookUI.COL_CREAM, StorybookUI.COL_INK, 2, 18, 12.0, 4.0, 3)
 			)
 			if _icon_pill != null:
 				_icon_pill.add_theme_stylebox_override(

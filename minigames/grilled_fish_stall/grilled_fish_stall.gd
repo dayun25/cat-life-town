@@ -1,146 +1,277 @@
 extends Control
 
-## 炙烤小鱼干摊（快节奏 45 秒出餐 + 猫咪捣蛋整活 + 4 级设备自动化升级树）
+## 炙烤小鱼干摊（快节奏 45 秒手动炭烤 + 菜谱驱动订单 + 真实虚拟库存 + 手绘烤炉舞台）
+## 整改要点：
+## - P1-04：彻底禁止零出餐空转保底！超时且出餐=0 时 completed=false、full_clear=false、零扣料零收益；中退按实结单与实耗料结算
+## - P1-11：捣蛋按钮固定在 StagePanel 顶层浮层，绝不挤压烤架网格；撒海苔/刷蜜柚酱不重置焦糊计时；原味鱼绝不匹配海苔订单；移除 Lv.3-4 自动托管
+## - P2-02：根据 RecipeManager & RecipeCatalog 注入已解锁菜谱（原味 / 海苔 / 蜂蜜柚子 / 黄金三文鱼）与真实原料消耗，缺料支持点顾客免费换单
+## - P2-03：店员延长顾客耐心、放慢烤焦并提供小费加成
+## - P2-05：Lv.1→Lv.4 改为扩炉位（2→3→4）+ 高连击倍率 + 秘制炙烤火候加成，搭配手绘火焰/烟雾/翻面舞台
+## - P2-06：VIP 探店真实生成金冠 VIP 评审顾客；海滨鱼干节展示灯笼与节日小费；不发重复结算 Toast
+## - P3-07/P3-08：1-4 烤位、Q/W/E/R/F/空格/Esc 全键盘操控 + 高对比度按钮 + 自适应布局
 
-enum SlotState { LOCKED, EMPTY, COOK_A, FLIP_READY, COOK_B, READY_PLAIN, READY_SEAWEED, BURNT }
+enum SlotState { LOCKED, EMPTY, COOK_A, FLIP_READY, COOK_B, READY_PLAIN, READY_SEASONED, BURNT }
 
 const SHIFT_DURATION: float = 45.0
-const COOK_TIME: float = 3.2
-const BURN_TIME: float = 6.8
+const BASE_COOK_TIME: float = 3.0
+const BASE_FLIP_BURN_WINDOW: float = 4.2
+const BASE_READY_BURN_WINDOW: float = 5.2
+
+const RECIPE_SPECS: Dictionary = {
+	"grill_classic_dried": {
+		"label": "原味烤鱼",
+		"fish_kind": "fish_common",
+		"seasoning": "plain",
+		"extra_item": "",
+		"base_coins": 36,
+	},
+	"grill_seaweed_secret": {
+		"label": "海苔烤鱼",
+		"fish_kind": "fish_common",
+		"seasoning": "seaweed",
+		"extra_item": "",
+		"base_coins": 50,
+	},
+	"grill_honey_yuzu": {
+		"label": "蜜柚烤鱼串",
+		"fish_kind": "fish_common",
+		"seasoning": "honey_yuzu",
+		"extra_item": "pumpkin",
+		"base_coins": 68,
+	},
+	"grill_golden_salmon": {
+		"label": "黄金三文鱼脆",
+		"fish_kind": "salmon",
+		"seasoning": "salmon_gold",
+		"extra_item": "",
+		"base_coins": 96,
+	},
+}
 
 var _context: MiniGameContext
+var _building_id: String = "shop_grilled_fish"
 var _shop_level: int = 1
+var _staff_profile: Dictionary = {}
+var _is_vip: bool = false
+var _is_festival: bool = false
+var _vip_persona: Dictionary = {}
+var _vip_spawned: bool = false
+
+var _unlocked_recipe_ids: Array[String] = []
+var _featured_recipe_id: String = ""
+var _initial_stock: Dictionary = {}
+var _session_fish_used: int = 0
+var _session_items_used: Dictionary = {}
+
 var _time_left: float = SHIFT_DURATION
 var _running: bool = false
+var _is_finished: bool = false
 var _total_coins: int = 0
+var _mischief_bonus_coins: int = 0
 var _served_count: int = 0
 var _combo: int = 0
 
-# 4 格烤架状态
 var _slots: Array[Dictionary] = []
-var _slot_buttons: Array[Button] = []
-var _slot_bars: Array[ProgressBar] = []
-var _fish_icon: Texture2D
-var _cat_icons: Dictionary = {}
-
-# 3 位排队顾客
 var _customers: Array[Dictionary] = []
-var _cust_labels: Array[Label] = []
-var _cust_avatars: Array[TextureRect] = []
-var _cust_bars: Array[ProgressBar] = []
 var _spawn_cust_timer: float = 0.8
 
-# 捣蛋事件（奶牛猫推盘子 / 大橘偷吃）
+# 捣蛋事件（浮层，绝不挤压布局）
 var _mischief_active: bool = false
 var _mischief_type: String = ""
 var _mischief_timer: float = 0.0
 var _next_mischief_cd: float = 8.5
 
-@onready var _status_label: Label = $RootVBox/StatusLabel
-@onready var _upgrade_btn: Button = $RootVBox/TopBar/UpgradeBtn
+@onready var _status_label: Label = $RootVBox/TopBar/StatusLabel
+@onready var _info_banner: Label = $RootVBox/InfoBanner
 @onready var _back_btn: Button = $RootVBox/TopBar/BackBtn
+@onready var _stage: Control = $RootVBox/StagePanel/GrilledFishStage
+@onready var _mischief_btn: Button = $RootVBox/StagePanel/MischiefOverlay/MischiefBtn
 @onready var _tip_label: Label = $RootVBox/TipLabel
-@onready var _mischief_btn: Button = $RootVBox/MischiefBtn
 @onready var _put_fish_btn: Button = $RootVBox/BottomBar/PutFishBtn
 @onready var _season_btn: Button = $RootVBox/BottomBar/SeasonBtn
+@onready var _honey_btn: Button = $RootVBox/BottomBar/HoneyBtn
+@onready var _salmon_btn: Button = $RootVBox/BottomBar/SalmonGrillBtn
 
 
 func _ready() -> void:
-	SafeAreaHelper.apply_to_control($RootVBox, $RootVBox.offset_left, $RootVBox.offset_top, $RootVBox.offset_right, $RootVBox.offset_bottom)
+	SafeAreaHelper.apply_to_control($RootVBox, 20.0, 20.0, -20.0, -20.0)
 	_back_btn.pressed.connect(_on_back_pressed)
-	_upgrade_btn.pressed.connect(_on_upgrade_pressed)
 	_mischief_btn.pressed.connect(_on_mischief_tapped)
 	_put_fish_btn.pressed.connect(_on_quick_put_fish)
-	_season_btn.pressed.connect(_on_season_ready_fish)
+	_season_btn.pressed.connect(_on_season_seaweed)
+	_honey_btn.pressed.connect(_on_season_honey_yuzu)
+	_salmon_btn.pressed.connect(_on_quick_put_salmon)
+	_stage.slot_clicked.connect(_on_slot_pressed)
+	_stage.customer_clicked.connect(_on_customer_clicked)
 
-	StorybookUI.style_cta_button(_back_btn, "wood", 16)
-	StorybookUI.style_cta_button(_upgrade_btn, "gold", 16)
-	StorybookUI.style_cta_button(_mischief_btn, "danger", 18)
-	_mischief_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_bell_serve.png", 42)
-	StorybookUI.style_cta_button(_put_fish_btn, "coral", 18)
-	_put_fish_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_fresh_fish.png", 40)
-	StorybookUI.style_cta_button(_season_btn, "mint", 18)
+	MiniGameHelper.style_accessible_button(_back_btn, "wood", 16)
+	MiniGameHelper.style_accessible_button(_mischief_btn, "danger", 18)
+	_mischief_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_bell_serve.png", 38)
+	MiniGameHelper.style_accessible_button(_put_fish_btn, "coral", 18)
+	_put_fish_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_fresh_fish.png", 34)
+	MiniGameHelper.style_accessible_button(_season_btn, "mint", 18)
+	MiniGameHelper.style_accessible_button(_honey_btn, "gold", 18)
+	MiniGameHelper.style_accessible_button(_salmon_btn, "coral", 18)
+	_salmon_btn.icon = StorybookUI.load_icon("res://assets/textures/food/food_salmon.png", 34)
 
-	if ResourceLoader.exists("res://assets/textures/food/fish_grilled_gold.png"):
-		_fish_icon = load("res://assets/textures/food/fish_grilled_gold.png") as Texture2D
-
-	for sp_id in ["cat_orange", "cat_ragdoll", "cat_calico", "cat_tuxedo", "cat_bsh", "cat_ash"]:
-		var p := "res://assets/textures/species/%s.png" % sp_id
-		if ResourceLoader.exists(p):
-			_cat_icons[sp_id] = load(p) as Texture2D
-
-	for i in range(3):
-		var c_box := $RootVBox/CustomerRow.get_child(i)
-		var vbox := c_box.get_node("VBox") as VBoxContainer
-		var avatar := TextureRect.new()
-		avatar.custom_minimum_size = Vector2(72, 64)
-		avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		vbox.add_child(avatar)
-		vbox.move_child(avatar, 0)
-		_cust_avatars.append(avatar)
-		_cust_labels.append(c_box.get_node("VBox/OrderLabel"))
-		_cust_bars.append(c_box.get_node("VBox/PatienceBar"))
-
-	for i in range(4):
-		var g_box := $RootVBox/GrillGrid.get_child(i)
-		var btn: Button = g_box.get_node("VBox/SlotBtn")
-		var bar: ProgressBar = g_box.get_node("VBox/CookBar")
-		btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		var idx := i
-		btn.pressed.connect(func(): _on_slot_pressed(idx))
-		_slot_buttons.append(btn)
-		_slot_bars.append(bar)
+	if _context == null:
+		start_with_context(null)
 
 
 func start_with_context(ctx: MiniGameContext) -> void:
 	_context = ctx
-	_shop_level = GameManager.get_shop_level("shop_grilled_fish")
+	_is_finished = false
+	_building_id = MiniGameHelper.resolve_building_id(ctx, "shop_grilled_fish")
+	_shop_level = MiniGameHelper.resolve_building_level(ctx, _building_id)
+	_staff_profile = MiniGameHelper.resolve_staff_profile(ctx, _building_id)
+	_is_vip = MiniGameHelper.is_vip_shift(ctx, _building_id)
+	_is_festival = MiniGameHelper.is_festival_shift(ctx)
+	_vip_persona = MiniGameHelper.get_vip_persona()
+	_vip_spawned = false
+
+	_initial_stock = MiniGameHelper.read_initial_stock(ctx)
+	_session_fish_used = 0
+	_session_items_used.clear()
+	_refresh_unlocked_recipes()
+
 	_time_left = SHIFT_DURATION
 	_total_coins = 0
+	_mischief_bonus_coins = 0
 	_served_count = 0
 	_combo = 0
 	_running = true
 	_mischief_active = false
 	_mischief_btn.visible = false
-	_next_mischief_cd = 7.5
+	_next_mischief_cd = 8.0
+
+	_stage.set("is_festival", _is_festival)
+	_stage.set("is_vip", _is_vip)
+	_stage.set("shop_level", _shop_level)
 
 	_init_slots()
 	_init_customers()
-	_refresh_upgrade_button()
+	_refresh_bottom_buttons()
+	_sync_stage()
 	_refresh_hud()
-	_tip_label.text = "开摊！点烤架放鱼 → 变金黄点击翻面 → 熟透直接点烤架出餐！"
+	_tip_label.text = _build_opening_tip()
+
+
+func _refresh_unlocked_recipes() -> void:
+	_unlocked_recipe_ids.clear()
+	var list: Array[Dictionary] = MiniGameHelper.get_unlocked_shop_recipes("shop_grilled_fish")
+	for entry in list:
+		var rid: String = str(entry.get("id", ""))
+		if RECIPE_SPECS.has(rid) and not _unlocked_recipe_ids.has(rid):
+			_unlocked_recipe_ids.append(rid)
+	if _unlocked_recipe_ids.is_empty():
+		_unlocked_recipe_ids.append("grill_classic_dried")
+	_featured_recipe_id = MiniGameHelper.get_featured_recipe_id("shop_grilled_fish")
+
+
+func _build_opening_tip() -> String:
+	if _is_vip:
+		return "VIP 评审「%s」亲临烤鱼摊！完整营业并拿 ≥2★ 即可赢取 VIP 额外大奖！" % str(_vip_persona.get("name", "VIP评审"))
+	return "开摊！点烤网放鱼 → 金黄点击翻面 → 按订单调味后点烤网出餐！（键盘 1-4 / Q W E R）"
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _is_finished:
+		return
+	if event.is_action_pressed("ui_cancel"):
+		accept_event()
+		_on_back_pressed()
+		return
+	if not _running or not (event is InputEventKey):
+		return
+	var ke := event as InputEventKey
+	if not ke.pressed or ke.echo:
+		return
+	match ke.keycode:
+		KEY_1:
+			accept_event()
+			_on_slot_pressed(0)
+		KEY_2:
+			accept_event()
+			_on_slot_pressed(1)
+		KEY_3:
+			accept_event()
+			_on_slot_pressed(2)
+		KEY_4:
+			accept_event()
+			_on_slot_pressed(3)
+		KEY_Q, KEY_SPACE:
+			accept_event()
+			_on_quick_put_fish()
+		KEY_W:
+			if _season_btn.visible:
+				accept_event()
+				_on_season_seaweed()
+		KEY_E:
+			if _honey_btn.visible:
+				accept_event()
+				_on_season_honey_yuzu()
+		KEY_R:
+			if _salmon_btn.visible:
+				accept_event()
+				_on_quick_put_salmon()
+		KEY_F:
+			if _mischief_active:
+				accept_event()
+				_on_mischief_tapped()
+
+
+func _get_unlocked_slot_count() -> int:
+	if _shop_level >= 3:
+		return 4
+	if _shop_level == 2:
+		return 3
+	return 2
+
+
+func _get_cook_time() -> float:
+	var spd: float = 1.0 + (0.10 if _shop_level >= 2 else 0.0) + float(_staff_profile.get("speed_bonus", 0.0))
+	return maxf(1.8, BASE_COOK_TIME / spd)
+
+
+func _get_flip_burn_window() -> float:
+	var mult: float = float(_staff_profile.get("forgive_mult", 1.0))
+	if _shop_level >= 2:
+		mult *= 1.12
+	if _shop_level >= 4:
+		mult *= 1.15
+	return BASE_FLIP_BURN_WINDOW * mult
+
+
+func _get_ready_burn_window() -> float:
+	var mult: float = float(_staff_profile.get("forgive_mult", 1.0))
+	if _shop_level >= 4:
+		mult *= 1.20
+	return BASE_READY_BURN_WINDOW * mult
 
 
 func _init_slots() -> void:
 	_slots.clear()
-	var unlocked_count := 2 if _shop_level == 1 else 4
+	var unlocked_count := _get_unlocked_slot_count()
 	for i in range(4):
 		_slots.append({
 			"state": SlotState.EMPTY if i < unlocked_count else SlotState.LOCKED,
-			"timer": 0.0,
+			"cook_timer": 0.0,
+			"burn_timer": 0.0,
+			"fish_kind": "fish_common",
+			"seasoning": "plain",
 		})
-	_refresh_slots_ui()
 
 
 func _init_customers() -> void:
 	_customers.clear()
-	for i in range(3):
-		_customers.append({
-			"active": false,
-			"wants_seaweed": false,
-			"name": "",
-			"patience": 0.0,
-			"max_patience": 18.0,
-		})
-	_spawn_customer_in_slot(0)
-	_spawn_customer_in_slot(1)
-	_refresh_customers_ui()
+	for _i in range(3):
+		_customers.append({"active": false})
+	_spawn_customer_in_slot(0, _is_vip)
+	_spawn_customer_in_slot(1, false)
 
 
 func _process(delta: float) -> void:
-	if not _running:
+	if not _running or _is_finished:
 		return
 
 	_time_left -= delta
@@ -152,68 +283,69 @@ func _process(delta: float) -> void:
 	_update_grill(delta)
 	_update_customers(delta)
 	_update_mischief(delta)
+	_sync_stage()
 	_refresh_hud()
 
 
 func _update_grill(delta: float) -> void:
+	var cook_time := _get_cook_time()
+	var flip_win := _get_flip_burn_window()
+	var ready_win := _get_ready_burn_window()
+
 	for i in range(4):
 		var s: Dictionary = _slots[i]
-		match s["state"]:
+		match int(s["state"]):
 			SlotState.COOK_A:
-				s["timer"] += delta
-				if s["timer"] >= COOK_TIME:
-					if _shop_level >= 3:
-						# Lv.3 自动翻鱼架！
-						s["state"] = SlotState.COOK_B
-						s["timer"] = 0.0
-						AudioManager.play_sfx("grill_flip", -3.0, 0.08, 0.12)
-						_tip_label.text = "自动翻鱼架啪地翻面成功！"
-					else:
-						s["state"] = SlotState.FLIP_READY
-						if _shop_level >= 2:
-							AudioManager.play_sfx("mischief_alert", -6.0, 0.05, 0.35)
+				s["cook_timer"] = float(s["cook_timer"]) + delta
+				if float(s["cook_timer"]) >= cook_time:
+					s["state"] = SlotState.FLIP_READY
+					s["burn_timer"] = 0.0
+					MiniGameHelper.play_sfx_safe("grill_sizzle", -4.5, 0.08, 0.25)
 			SlotState.FLIP_READY:
-				s["timer"] += delta
-				if s["timer"] >= BURN_TIME:
+				s["burn_timer"] = float(s["burn_timer"]) + delta
+				if float(s["burn_timer"]) >= flip_win:
 					s["state"] = SlotState.BURNT
 					_combo = 0
-					AudioManager.play_sfx("cat_grumpy", -3.0, 0.08, 0.25)
-					_tip_label.text = "哎呀！第 %d 格小鱼烤焦冒黑烟了，快点丢掉！" % (i + 1)
+					MiniGameHelper.play_sfx_safe("cat_grumpy", -3.0, 0.08, 0.25)
+					_tip_label.text = "哎呀！#%d 烤网小鱼烤焦冒黑烟了，快点击清理！" % (i + 1)
 			SlotState.COOK_B:
-				s["timer"] += delta
-				if s["timer"] >= COOK_TIME:
-					s["state"] = SlotState.READY_PLAIN
-					if _shop_level >= 4:
-						# Lv.4 自动装袋出餐帮手猫！
-						_try_auto_serve(i)
-			SlotState.READY_PLAIN, SlotState.READY_SEAWEED:
-				s["timer"] += delta
-				if s["timer"] >= BURN_TIME + 1.0:
+				s["cook_timer"] = float(s["cook_timer"]) + delta
+				if float(s["cook_timer"]) >= cook_time:
+					if str(s["fish_kind"]) == "salmon":
+						s["state"] = SlotState.READY_SEASONED
+						s["seasoning"] = "salmon_gold"
+					else:
+						s["state"] = SlotState.READY_PLAIN
+						s["seasoning"] = "plain"
+					s["burn_timer"] = 0.0
+					MiniGameHelper.play_sfx_safe("stage_sparkle", -6.0, 0.08, 0.25)
+			SlotState.READY_PLAIN, SlotState.READY_SEASONED:
+				s["burn_timer"] = float(s["burn_timer"]) + delta
+				if float(s["burn_timer"]) >= ready_win:
 					s["state"] = SlotState.BURNT
 					_combo = 0
-					_tip_label.text = "放太久烤糊啦！点一下丢掉重新烤~"
-	_refresh_slots_ui()
+					MiniGameHelper.play_sfx_safe("cat_grumpy", -3.0, 0.08, 0.25)
+					_tip_label.text = "#%d 烤网放太久烤糊啦！点一下丢掉重新烤~" % (i + 1)
 
 
 func _update_customers(delta: float) -> void:
 	_spawn_cust_timer -= delta
 	if _spawn_cust_timer <= 0.0:
-		_spawn_cust_timer = randf_range(2.2, 3.8)
+		_spawn_cust_timer = randf_range(2.0, 3.5)
 		for i in range(3):
-			if not _customers[i]["active"]:
-				_spawn_customer_in_slot(i)
+			if not bool(_customers[i].get("active", false)):
+				_spawn_customer_in_slot(i, false)
 				break
 
 	for i in range(3):
 		var c: Dictionary = _customers[i]
-		if not c["active"]:
+		if not bool(c.get("active", false)):
 			continue
-		c["patience"] -= delta
-		if c["patience"] <= 0.0:
+		c["patience"] = float(c["patience"]) - delta
+		if float(c["patience"]) <= 0.0:
 			c["active"] = false
 			_combo = 0
-			_tip_label.text = "「%s」等急了喵呜一声走掉了，连击中断！" % c["name"]
-	_refresh_customers_ui()
+			_tip_label.text = "「%s」等急了喵呜一声走掉了，连击中断！" % str(c.get("name", "小猫"))
 
 
 func _update_mischief(delta: float) -> void:
@@ -225,137 +357,281 @@ func _update_mischief(delta: float) -> void:
 			_combo = 0
 			_tip_label.text = "没拦住！捣蛋小猫得逞跑掉了…"
 		else:
-			var prefix := "奶牛猫在推盘子! 快点接住" if _mischief_type == "tuxedo" else "大橘探头偷吃! 快点弹脑门"
+			var prefix := "奶牛猫在推盘子! 快点接住 [F]" if _mischief_type == "tuxedo" else "大橘探头偷吃! 快点弹脑门 [F]"
 			_mischief_btn.text = "【捣蛋警报】%s (%.1fs)" % [prefix, _mischief_timer]
 	else:
 		_next_mischief_cd -= delta
 		if _next_mischief_cd <= 0.0:
 			_mischief_active = true
 			_mischief_type = "tuxedo" if randf() < 0.5 else "orange"
-			_mischief_timer = 3.6
-			_next_mischief_cd = randf_range(9.5, 13.0)
+			_mischief_timer = 3.8
+			_next_mischief_cd = randf_range(9.5, 13.5)
 			_mischief_btn.visible = true
-			AudioManager.play_sfx("mischief_alert", -1.5, 0.04)
+			MiniGameHelper.play_sfx_safe("mischief_alert", -1.5, 0.04)
 			Input.vibrate_handheld(25)
 
 
 func _on_mischief_tapped() -> void:
-	if not _mischief_active:
+	if not _mischief_active or not _running:
 		return
 	_mischief_active = false
 	_mischief_btn.visible = false
 	var bonus := 20 if _mischief_type == "tuxedo" else 15
-	_total_coins += bonus
-	AudioManager.play_sfx("coin_earn", -1.0, 0.05)
-	AudioManager.play_sfx("cat_happy", -3.0, 0.10)
+	_mischief_bonus_coins += bonus
+	MiniGameHelper.play_sfx_safe("coin_earn", -1.0, 0.05)
+	MiniGameHelper.play_sfx_safe("cat_happy", -3.0, 0.10)
 	Input.vibrate_handheld(20)
 	if _mischief_type == "tuxedo":
-		_tip_label.text = "神反应！稳稳接住奶牛猫推出来的盘子！彩蛋 +%d 小鱼干！" % bonus
+		_tip_label.text = "神反应！稳稳接住奶牛猫推出来的盘子！围观打赏 +%d（需至少出餐 1 份才计入营业）" % bonus
 	else:
-		_tip_label.text = "咚！把偷吃大橘弹了回去！围观群众打赏 +%d 小鱼干！" % bonus
+		_tip_label.text = "咚！把偷吃大橘弹了回去！围观打赏 +%d（需至少出餐 1 份才计入营业）" % bonus
+
+
+func _get_avail(item_id: String) -> int:
+	return MiniGameHelper.get_virtual_count(_initial_stock, _session_items_used, _session_fish_used, item_id)
+
+
+func _consume_virtual(item_id: String, qty: int = 1) -> bool:
+	if _get_avail(item_id) < qty:
+		return false
+	if item_id == "fish_common":
+		_session_fish_used += qty
+	else:
+		_session_items_used[item_id] = int(_session_items_used.get(item_id, 0)) + qty
+	return true
 
 
 func _on_quick_put_fish() -> void:
+	if not _running:
+		return
 	for i in range(4):
-		if _slots[i]["state"] == SlotState.EMPTY:
-			_start_cooking_slot(i)
+		if int(_slots[i]["state"]) == SlotState.EMPTY:
+			_start_cooking_slot(i, "fish_common")
 			return
 	_tip_label.text = "烤架全满啦！先翻面或出餐吧~"
 
 
-func _on_season_ready_fish() -> void:
+func _on_quick_put_salmon() -> void:
+	if not _running:
+		return
+	if not _unlocked_recipe_ids.has("grill_golden_salmon"):
+		return
 	for i in range(4):
-		if _slots[i]["state"] == SlotState.READY_PLAIN:
-			_slots[i]["state"] = SlotState.READY_SEAWEED
-			_slots[i]["timer"] = COOK_TIME
-			AudioManager.play_sfx("bowl_plop", -2.5, 0.08)
+		if int(_slots[i]["state"]) == SlotState.EMPTY:
+			_start_cooking_slot(i, "salmon")
+			return
+	_tip_label.text = "烤架全满啦！先空出一个烤位再烤三文鱼~"
+
+
+func _on_season_seaweed() -> void:
+	if not _running:
+		return
+	for i in range(4):
+		var s: Dictionary = _slots[i]
+		if int(s["state"]) == SlotState.READY_PLAIN and str(s["fish_kind"]) == "fish_common":
+			# P1-11：撒海苔绝不重置 burn_timer，防止无限续命
+			s["state"] = SlotState.READY_SEASONED
+			s["seasoning"] = "seaweed"
+			if _stage.has_method("trigger_season_sparkle"):
+				_stage.call("trigger_season_sparkle", i, Color("#4FA66B"))
+			MiniGameHelper.play_sfx_safe("bowl_plop", -2.5, 0.08)
 			Input.vibrate_handheld(15)
-			_tip_label.text = "第 %d 格撒上香脆海苔！点击即可出餐！" % (i + 1)
-			_refresh_slots_ui()
+			_tip_label.text = "#%d 烤网撒上香脆海苔！点击烤网出餐~" % (i + 1)
+			_sync_stage()
 			return
 	_tip_label.text = "目前没有刚烤好的原味熟鱼可以撒海苔~"
 
 
+func _on_season_honey_yuzu() -> void:
+	if not _running or not _unlocked_recipe_ids.has("grill_honey_yuzu"):
+		return
+	if _get_avail("pumpkin") <= 0:
+		_tip_label.text = "蒸南瓜不足！无法刷蜜柚酱，可点击顾客卡片免费换单~"
+		MiniGameHelper.play_sfx_safe("cat_grumpy", -3.0, 0.05)
+		return
+	for i in range(4):
+		var s: Dictionary = _slots[i]
+		if int(s["state"]) == SlotState.READY_PLAIN and str(s["fish_kind"]) == "fish_common":
+			if not _consume_virtual("pumpkin", 1):
+				return
+			# P1-11：不重置 burn_timer
+			s["state"] = SlotState.READY_SEASONED
+			s["seasoning"] = "honey_yuzu"
+			if _stage.has_method("trigger_season_sparkle"):
+				_stage.call("trigger_season_sparkle", i, Color("#F5C342"))
+			MiniGameHelper.play_sfx_safe("bowl_plop", -2.0, 0.06)
+			Input.vibrate_handheld(16)
+			_tip_label.text = "#%d 刷上清甜南瓜蜜柚酱（耗蒸南瓜×1）！点击出餐~" % (i + 1)
+			_refresh_bottom_buttons()
+			_sync_stage()
+			return
+	_tip_label.text = "目前没有刚烤好的原味熟鱼可以刷蜜柚酱~"
+
+
 func _on_slot_pressed(idx: int) -> void:
-	if not _running:
+	if not _running or idx < 0 or idx >= _slots.size():
 		return
 	var s: Dictionary = _slots[idx]
-	match s["state"]:
+	match int(s["state"]):
 		SlotState.LOCKED:
-			_tip_label.text = "升级到 Lv.2（300 小鱼干）即可解锁全部 4 格烤架！"
+			var req_lv: int = 2 if idx == 2 else 3
+			_tip_label.text = "回小镇把烤鱼摊升到 Lv.%d 即可解锁 #%d 烤位！" % [req_lv, idx + 1]
 		SlotState.EMPTY:
-			_start_cooking_slot(idx)
+			_start_cooking_slot(idx, "fish_common")
 		SlotState.COOK_A:
 			_tip_label.text = "A 面还没熟透，再烤一下下~"
 		SlotState.FLIP_READY:
 			s["state"] = SlotState.COOK_B
-			s["timer"] = 0.0
-			AudioManager.play_sfx("grill_flip", -1.5, 0.08)
+			s["cook_timer"] = 0.0
+			s["burn_timer"] = 0.0
+			if _stage.has_method("trigger_flip_anim"):
+				_stage.call("trigger_flip_anim", idx)
+			MiniGameHelper.play_sfx_safe("grill_flip", -1.5, 0.08)
 			Input.vibrate_handheld(18)
-			_tip_label.text = "漂亮翻面！烤完 B 面就能出锅！"
+			_tip_label.text = "漂亮翻面！烤完 B 面就能调味或出餐！"
 		SlotState.COOK_B:
 			_tip_label.text = "B 面正在滋滋冒油，马上就好！"
-		SlotState.READY_PLAIN:
-			if not _serve_matching_customer(false):
-				# 若当前顾客都要海苔，再点一次顺手撒海苔也可以，提示玩家
-				_tip_label.text = "当前顾客想吃【海苔烤鱼】！点下方「撒海苔」按钮调味~"
+		SlotState.READY_PLAIN, SlotState.READY_SEASONED:
+			var dish_season: String = str(s["seasoning"])
+			if not _serve_matching_customer(dish_season, idx):
+				if dish_season == "plain":
+					_tip_label.text = "当前顾客想吃调味烤鱼！请先点下方撒海苔/刷蜜柚酱，或点顾客换单~"
+				else:
+					_tip_label.text = "暂时没有点这道菜的顾客，稍等下一位或点顾客换单~"
+				MiniGameHelper.play_sfx_safe("ui_click", -4.0, 0.04)
 				return
 			s["state"] = SlotState.EMPTY
-			s["timer"] = 0.0
-		SlotState.READY_SEAWEED:
-			if not _serve_matching_customer(true):
-				_tip_label.text = "当前顾客只要【原味烤鱼】，先留着等下一位海苔控~"
-				return
-			s["state"] = SlotState.EMPTY
-			s["timer"] = 0.0
+			s["cook_timer"] = 0.0
+			s["burn_timer"] = 0.0
+			s["seasoning"] = "plain"
 		SlotState.BURNT:
 			s["state"] = SlotState.EMPTY
-			s["timer"] = 0.0
-			_tip_label.text = "已丢弃焦黑鱼干，烤架空出来了！"
-	_refresh_slots_ui()
+			s["cook_timer"] = 0.0
+			s["burn_timer"] = 0.0
+			s["seasoning"] = "plain"
+			MiniGameHelper.play_sfx_safe("ui_click", -2.0, 0.08)
+			_tip_label.text = "已丢弃焦黑鱼干，#%d 烤网空出来了！" % (idx + 1)
+	_refresh_bottom_buttons()
+	_sync_stage()
 
 
-func _start_cooking_slot(idx: int) -> void:
+func _on_customer_clicked(cust_idx: int) -> void:
+	if not _running or cust_idx < 0 or cust_idx >= _customers.size():
+		return
+	var c: Dictionary = _customers[cust_idx]
+	if not bool(c.get("active", false)):
+		return
+	if not _is_order_craftable(str(c.get("recipe_id", "grill_classic_dried"))):
+		# P2-02：缺料时允许玩家主动免费换一份现有库存可做的菜谱
+		var alt_id: String = _pick_craftable_recipe_id()
+		if alt_id.is_empty():
+			_tip_label.text = "仓库鲜鱼和三文鱼都用完啦！点左上角回小镇去码头钓鱼补货吧~"
+			return
+		_apply_recipe_to_customer(c, alt_id)
+		MiniGameHelper.play_sfx_safe("ui_click", -1.5, 0.06)
+		_tip_label.text = "已为「%s」沟通改单为【%s】！" % [str(c.get("name", "小猫")), str(c.get("order_label", ""))]
+		_sync_stage()
+
+
+func _start_cooking_slot(idx: int, fish_kind: String) -> void:
+	if not _consume_virtual(fish_kind, 1):
+		var item_cn := "肥美三文鱼" if fish_kind == "salmon" else "鲜小鱼"
+		_tip_label.text = "仓库「%s」库存不足！可改烤其他原料或回小镇补货~" % item_cn
+		MiniGameHelper.play_sfx_safe("cat_grumpy", -3.0, 0.06)
+		return
 	_slots[idx]["state"] = SlotState.COOK_A
-	_slots[idx]["timer"] = 0.0
-	AudioManager.play_sfx("grill_sizzle", -2.5, 0.08, 0.15)
+	_slots[idx]["cook_timer"] = 0.0
+	_slots[idx]["burn_timer"] = 0.0
+	_slots[idx]["fish_kind"] = fish_kind
+	_slots[idx]["seasoning"] = "plain"
+	MiniGameHelper.play_sfx_safe("grill_sizzle", -2.5, 0.08, 0.15)
 	Input.vibrate_handheld(12)
-	_refresh_slots_ui()
+	_refresh_bottom_buttons()
+	_sync_stage()
 
 
-func _try_auto_serve(slot_idx: int) -> void:
-	if _serve_matching_customer(false):
-		_slots[slot_idx]["state"] = SlotState.EMPTY
-		_slots[slot_idx]["timer"] = 0.0
-	elif _serve_matching_customer(true):
-		_slots[slot_idx]["state"] = SlotState.EMPTY
-		_slots[slot_idx]["timer"] = 0.0
-
-
-func _serve_matching_customer(is_seaweed: bool) -> bool:
+func _serve_matching_customer(dish_seasoning: String, slot_idx: int) -> bool:
 	var best_idx := -1
 	var min_patience := 999.0
 	for i in range(3):
 		var c: Dictionary = _customers[i]
-		if c["active"] and c["wants_seaweed"] == is_seaweed and c["patience"] < min_patience:
-			min_patience = c["patience"]
-			best_idx = i
+		if bool(c.get("active", false)) and str(c.get("want_seasoning", "plain")) == dish_seasoning:
+			if float(c["patience"]) < min_patience:
+				min_patience = float(c["patience"])
+				best_idx = i
 	if best_idx == -1:
 		return false
 
-	_customers[best_idx]["active"] = false
+	var served_c: Dictionary = _customers[best_idx]
+	var base_price: int = int(served_c.get("base_coins", 36))
+	var is_feat: bool = bool(served_c.get("is_featured", false))
+	var is_vip_c: bool = bool(served_c.get("is_vip", false))
+
+	served_c["active"] = false
 	_served_count += 1
 	_combo += 1
-	var reward := (38 if is_seaweed else 30) + mini(_combo * 4, 24)
+
+	# P2-05：Lv.3 高连击倍率，Lv.4 秘制炙烤 +20% 售价
+	var combo_step: int = 6 if _shop_level >= 3 else 4
+	var combo_cap: int = 36 if _shop_level >= 3 else 24
+	var lv_mult: float = 1.20 if _shop_level >= 4 else 1.0
+	var feat_mult: float = 1.10 if is_feat else 1.0
+	var vip_mult: float = 1.35 if is_vip_c else 1.0
+	var reward: int = int(round(float(base_price + mini(_combo * combo_step, combo_cap)) * lv_mult * feat_mult * vip_mult))
 	_total_coins += reward
-	AudioManager.play_sfx("coin_earn", -1.5, 0.06)
+
+	if _stage.has_method("trigger_serve_effect"):
+		_stage.call("trigger_serve_effect", best_idx, slot_idx, "+%d (x%d)" % [reward, _combo])
+	MiniGameHelper.play_sfx_safe("coin_earn", -1.5, 0.06)
+	MiniGameHelper.play_sfx_safe("cat_happy", -3.0, 0.08)
 	Input.vibrate_handheld(22)
-	_tip_label.text = "出餐成功！连击 x%d，+%d 小鱼干！" % [_combo, reward]
-	_refresh_customers_ui()
+	_tip_label.text = "出餐成功！连击 x%d，本单 +%d 小鱼干！" % [_combo, reward]
 	return true
 
 
-func _spawn_customer_in_slot(idx: int) -> void:
+func _is_order_craftable(recipe_id: String) -> bool:
+	var spec: Dictionary = RECIPE_SPECS.get(recipe_id, RECIPE_SPECS["grill_classic_dried"])
+	var fk: String = str(spec["fish_kind"])
+	if _get_avail(fk) <= 0:
+		return false
+	var extra: String = str(spec["extra_item"])
+	if not extra.is_empty() and _get_avail(extra) <= 0:
+		return false
+	return true
+
+
+func _pick_craftable_recipe_id() -> String:
+	for rid in _unlocked_recipe_ids:
+		if _is_order_craftable(rid):
+			return rid
+	return ""
+
+
+func _pick_order_recipe_id(prefer_signature: bool) -> String:
+	var pool: Array[String] = []
+	for rid in _unlocked_recipe_ids:
+		if _is_order_craftable(rid):
+			pool.append(rid)
+			if rid == _featured_recipe_id:
+				pool.append(rid)
+	if pool.is_empty():
+		# 即使缺料也给出一个明确菜谱并在界面提示缺料与换单
+		return _unlocked_recipe_ids[randi() % _unlocked_recipe_ids.size()]
+	if prefer_signature and pool.size() > 1:
+		return pool[pool.size() - 1]
+	return pool[randi() % pool.size()]
+
+
+func _apply_recipe_to_customer(c: Dictionary, recipe_id: String) -> void:
+	var spec: Dictionary = RECIPE_SPECS.get(recipe_id, RECIPE_SPECS["grill_classic_dried"])
+	c["recipe_id"] = recipe_id
+	c["want_seasoning"] = str(spec["seasoning"])
+	c["order_label"] = str(spec["label"])
+	c["base_coins"] = int(spec["base_coins"])
+	c["is_featured"] = (recipe_id == _featured_recipe_id)
+
+
+func _spawn_customer_in_slot(idx: int, force_vip: bool) -> void:
 	var pool: Array[Dictionary] = [
 		{"id": "cat_orange", "name": "大橘"},
 		{"id": "cat_ragdoll", "name": "布偶"},
@@ -364,146 +640,173 @@ func _spawn_customer_in_slot(idx: int) -> void:
 		{"id": "cat_bsh", "name": "英短"},
 		{"id": "cat_ash", "name": "美短"},
 	]
-	var pick: Dictionary = pool[randi() % pool.size()]
-	var wants_sw := randf() < 0.45
-	_customers[idx] = {
-		"active": true,
-		"wants_seaweed": wants_sw,
-		"species_id": str(pick["id"]),
-		"name": str(pick["name"]),
-		"patience": 17.0,
-		"max_patience": 17.0,
-	}
-
-
-func _on_upgrade_pressed() -> void:
-	if GameManager.upgrade_shop("shop_grilled_fish"):
-		_shop_level = GameManager.get_shop_level("shop_grilled_fish")
-		# 解锁 3、4 号烤架
-		if _shop_level >= 2:
-			for i in range(4):
-				if _slots[i]["state"] == SlotState.LOCKED:
-					_slots[i]["state"] = SlotState.EMPTY
-		_refresh_upgrade_button()
-		_refresh_slots_ui()
-		AudioManager.play_sfx("build_place", -1.0, 0.03)
-		Input.vibrate_handheld(35)
-		_tip_label.text = "升级成功！炙烤小鱼干摊已升至 Lv.%d！" % _shop_level
+	var spawn_vip: bool = force_vip and not _vip_spawned
+	var sp_id: String = ""
+	var cname: String = ""
+	if spawn_vip:
+		_vip_spawned = true
+		sp_id = str(_vip_persona.get("species_id", "cat_ragdoll"))
+		cname = str(_vip_persona.get("name", "VIP评审"))
 	else:
-		_tip_label.text = "小鱼干不足，先烤几串赚够再来升级吧~"
+		var pick: Dictionary = pool[randi() % pool.size()]
+		sp_id = str(pick["id"])
+		cname = str(pick["name"])
+
+	var pat_mult: float = float(_staff_profile.get("patience_mult", 1.0))
+	var max_p: float = (22.0 if spawn_vip else 17.5) * pat_mult
+	var rid: String = _pick_order_recipe_id(spawn_vip)
+	var cust := {
+		"active": true,
+		"is_vip": spawn_vip,
+		"species_id": sp_id,
+		"name": cname,
+		"patience": max_p,
+		"max_patience": max_p,
+	}
+	_apply_recipe_to_customer(cust, rid)
+	_customers[idx] = cust
 
 
-func _refresh_upgrade_button() -> void:
-	var cost := GameManager.get_upgrade_cost("shop_grilled_fish")
-	if cost < 0:
-		_upgrade_btn.text = "设备已满级 Lv.4"
-		_upgrade_btn.disabled = true
-		return
-	var next_desc := ""
-	match _shop_level:
-		1: next_desc = "4格烤架"
-		2: next_desc = "自动翻鱼"
-		3: next_desc = "自动出餐猫"
-	_upgrade_btn.text = "升级 Lv.%d (%d): %s" % [_shop_level + 1, cost, next_desc]
-	_upgrade_btn.disabled = false
+func _refresh_bottom_buttons() -> void:
+	var fish_av: int = _get_avail("fish_common")
+	_put_fish_btn.text = "放鲜鱼(余%d) [Q]" % fish_av
+	_put_fish_btn.disabled = fish_av <= 0
+
+	var has_sw: bool = _unlocked_recipe_ids.has("grill_seaweed_secret")
+	_season_btn.visible = has_sw
+	_season_btn.text = "撒海苔 [W]"
+
+	var has_hy: bool = _unlocked_recipe_ids.has("grill_honey_yuzu")
+	_honey_btn.visible = has_hy
+	var pump_av: int = _get_avail("pumpkin")
+	_honey_btn.text = "蜜柚酱(瓜%d) [E]" % pump_av
+	_honey_btn.disabled = pump_av <= 0
+
+	var has_sal: bool = _unlocked_recipe_ids.has("grill_golden_salmon")
+	_salmon_btn.visible = has_sal
+	var sal_av: int = _get_avail("salmon")
+	_salmon_btn.text = "三文鱼(余%d) [R]" % sal_av
+	_salmon_btn.disabled = sal_av <= 0
 
 
-func _refresh_slots_ui() -> void:
-	for i in range(4):
-		var s: Dictionary = _slots[i]
-		var btn := _slot_buttons[i]
-		var bar := _slot_bars[i]
-		match s["state"]:
-			SlotState.LOCKED:
-				btn.icon = null
-				btn.text = "🔒 Lv.2 解锁"
-				bar.value = 0
-			SlotState.EMPTY:
-				btn.icon = null
-				btn.text = "空烤架\n(点击放生鱼)"
-				bar.value = 0
-			SlotState.COOK_A:
-				btn.icon = _fish_icon
-				btn.modulate = Color(0.92, 0.96, 1.0, 1.0)
-				btn.text = "A 面烤制中..."
-				bar.max_value = COOK_TIME
-				bar.value = s["timer"]
-			SlotState.FLIP_READY:
-				btn.icon = _fish_icon
-				btn.modulate = Color(1.05, 0.96, 0.78, 1.0)
-				btn.text = "金黄! 点击翻面!"
-				bar.max_value = BURN_TIME - COOK_TIME
-				bar.value = s["timer"] - COOK_TIME
-			SlotState.COOK_B:
-				btn.icon = _fish_icon
-				btn.modulate = Color(1.0, 0.94, 0.85, 1.0)
-				btn.text = "B 面滋滋冒油..."
-				bar.max_value = COOK_TIME
-				bar.value = s["timer"]
-			SlotState.READY_PLAIN:
-				btn.icon = _fish_icon
-				btn.modulate = Color(1.0, 1.0, 0.92, 1.0)
-				btn.text = "原味熟透!\n(点此出餐)"
-				bar.max_value = BURN_TIME
-				bar.value = BURN_TIME
-			SlotState.READY_SEAWEED:
-				btn.icon = _fish_icon
-				btn.modulate = Color(0.86, 1.0, 0.86, 1.0)
-				btn.text = "海苔秘制熟透!\n(点此出餐)"
-				bar.max_value = BURN_TIME
-				bar.value = BURN_TIME
-			SlotState.BURNT:
-				btn.icon = _fish_icon
-				btn.modulate = Color(0.55, 0.50, 0.48, 1.0)
-				btn.text = "烤焦冒烟!\n(点击丢弃)"
-				bar.value = 0
-		if s["state"] == SlotState.LOCKED or s["state"] == SlotState.EMPTY:
-			btn.modulate = Color.WHITE
+func _sync_stage() -> void:
+	var cook_time := _get_cook_time()
+	var flip_win := _get_flip_burn_window()
+	var ready_win := _get_ready_burn_window()
 
+	var stage_slots: Array[Dictionary] = []
+	for s in _slots:
+		var st: int = int(s["state"])
+		var safe_r: float = 1.0
+		if st == SlotState.FLIP_READY:
+			safe_r = clampf(1.0 - float(s["burn_timer"]) / maxf(0.1, flip_win), 0.0, 1.0)
+		elif st == SlotState.READY_PLAIN or st == SlotState.READY_SEASONED:
+			safe_r = clampf(1.0 - float(s["burn_timer"]) / maxf(0.1, ready_win), 0.0, 1.0)
+		stage_slots.append({
+			"state": st,
+			"fish_kind": str(s["fish_kind"]),
+			"seasoning": str(s["seasoning"]),
+			"cook_ratio": clampf(float(s["cook_timer"]) / maxf(0.1, cook_time), 0.0, 1.0),
+			"safe_ratio": safe_r,
+		})
 
-func _refresh_customers_ui() -> void:
-	for i in range(3):
-		var c: Dictionary = _customers[i]
-		if not c["active"]:
-			_cust_avatars[i].texture = null
-			_cust_labels[i].text = "等待下一只小猫..."
-			_cust_bars[i].value = 0
-		else:
-			var sp_id: String = str(c.get("species_id", "cat_orange"))
-			_cust_avatars[i].texture = _cat_icons.get(sp_id) as Texture2D
-			var want := "【海苔烤鱼】" if c["wants_seaweed"] else "【原味烤鱼】"
-			_cust_labels[i].text = "%s\n%s" % [c["name"], want]
-			_cust_bars[i].max_value = c["max_patience"]
-			_cust_bars[i].value = c["patience"]
+	var stage_custs: Array[Dictionary] = []
+	for c in _customers:
+		var copy := c.duplicate()
+		if bool(copy.get("active", false)):
+			copy["out_of_stock"] = not _is_order_craftable(str(copy.get("recipe_id", "grill_classic_dried")))
+		stage_custs.append(copy)
+
+	_stage.set("slots_data", stage_slots)
+	_stage.set("customers_data", stage_custs)
+	_stage.set("combo_count", _combo)
 
 
 func _refresh_hud() -> void:
-	_status_label.text = "炙烤小鱼干摊 Lv.%d  |  倒计时: %02ds\n已出餐: %d  |  连击: x%d  |  本局: +%d" % [
-		_shop_level, ceili(_time_left), _served_count, _combo, _total_coins
+	var live_coins: int = _total_coins + (_mischief_bonus_coins if _served_count > 0 else 0)
+	_status_label.text = "炙烤小鱼干摊 Lv.%d (%d格炉) | ⏱ %02ds\n已出餐: %d | 连击: x%d | 本局: +%d" % [
+		_shop_level, _get_unlocked_slot_count(), ceili(_time_left), _served_count, _combo, live_coins
 	]
+
+	var parts: Array[String] = []
+	if _is_vip:
+		parts.append("★ VIP 探店目标：完整收摊且 ≥2★（出餐 ≥3 份）")
+	if _is_festival:
+		parts.append("海滨鱼干节 · 额外小费")
+	if bool(_staff_profile.get("has_staff", false)):
+		parts.append(str(_staff_profile.get("summary_tag", "")))
+	if parts.is_empty():
+		_info_banner.visible = false
+	else:
+		_info_banner.visible = true
+		_info_banner.text = "  |  ".join(parts)
 
 
 func _finish_shift() -> void:
+	if _is_finished:
+		return
+	_is_finished = true
 	_running = false
-	AudioManager.play_sfx("stage_sparkle", -1.0, 0.02)
-	var res := MiniGameResult.new()
-	res.building_id = "shop_grilled_fish"
-	res.completed = true
-	res.stars = 3 if _served_count >= 6 else (2 if _served_count >= 3 else 1)
-	res.coins_earned = _total_coins
-	res.fish_used = mini(maxi(1, _served_count / 2), EconomyManager.fish)
-	res.fever_duration_sec = 60.0
-	GameManager.show_toast("烤鱼摊收摊！共出餐 %d 份，赚取 +%d 小鱼干，开启 60 秒热潮 x2！" % [_served_count, _total_coins])
+
+	var res := MiniGameHelper.build_result(_context, _building_id)
+	# P1-04：严禁零出餐空转完成与扣鱼！
+	if _served_count > 0:
+		var raw_coins: int = _total_coins + _mischief_bonus_coins
+		var tips: Dictionary = MiniGameHelper.compute_bonus_tips(raw_coins, _staff_profile, _is_festival)
+		var stars: int = 3 if _served_count >= 6 else (2 if _served_count >= 3 else 1)
+
+		res.completed = true
+		res.full_clear = true
+		res.stars = stars
+		res.staff_tip = int(tips["staff_tip"])
+		res.festival_tip = int(tips["festival_tip"])
+		res.coins_earned = raw_coins + res.staff_tip + res.festival_tip
+		res.fish_used = _session_fish_used
+		res.items_used = _session_items_used.duplicate(true)
+		res.fever_duration_sec = 60.0 if stars >= 2 else 30.0
+		MiniGameHelper.play_sfx_safe("stage_sparkle", -1.0, 0.02)
+	else:
+		res.completed = false
+		res.full_clear = false
+		res.stars = 0
+		res.coins_earned = 0
+		res.fish_used = 0
+		res.items_used = {}
+		res.fever_duration_sec = 0.0
+
 	MiniGameBridge.finish_minigame(res)
 	queue_free()
 
 
 func _on_back_pressed() -> void:
+	if _is_finished:
+		return
+	_is_finished = true
 	_running = false
-	var res := MiniGameResult.new()
-	res.building_id = "shop_grilled_fish"
-	res.completed = _total_coins > 0
-	res.coins_earned = _total_coins
-	res.stars = 1 if _total_coins > 0 else 0
+	MiniGameHelper.play_sfx_safe("ui_click")
+
+	var res := MiniGameHelper.build_result(_context, _building_id)
+	# P1-04：中退仅结已实际出餐部分与对应已消耗原料，绝不触发整局 full_clear 或热潮
+	if _served_count > 0:
+		var raw_coins: int = _total_coins + _mischief_bonus_coins
+		var tips: Dictionary = MiniGameHelper.compute_bonus_tips(raw_coins, _staff_profile, _is_festival)
+		res.completed = true
+		res.full_clear = false
+		res.stars = 2 if _served_count >= 3 else 1
+		res.staff_tip = int(tips["staff_tip"])
+		res.festival_tip = int(tips["festival_tip"])
+		res.coins_earned = raw_coins + res.staff_tip + res.festival_tip
+		res.fish_used = _session_fish_used
+		res.items_used = _session_items_used.duplicate(true)
+		res.fever_duration_sec = 0.0
+	else:
+		res.completed = false
+		res.full_clear = false
+		res.stars = 0
+		res.coins_earned = 0
+		res.fish_used = 0
+		res.items_used = {}
+		res.fever_duration_sec = 0.0
+
 	MiniGameBridge.finish_minigame(res)
 	queue_free()

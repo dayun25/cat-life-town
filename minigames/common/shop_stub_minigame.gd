@@ -6,6 +6,7 @@ extends Control
 var _context: MiniGameContext
 var _steps_done: int = 0
 var _steps_total: int = 3
+var _is_finished: bool = false
 
 @onready var _title_label: Label = $Panel/VBox/TitleLabel
 @onready var _desc_label: Label = $Panel/VBox/DescLabel
@@ -17,6 +18,7 @@ var _steps_total: int = 3
 func start_with_context(ctx: MiniGameContext) -> void:
 	_context = ctx
 	_steps_done = 0
+	_is_finished = false
 	_title_label.text = "【%s】营业中 (Lv.%d)" % [ctx.building_name, ctx.building_level]
 
 	match ctx.building_id:
@@ -46,38 +48,45 @@ func _ready() -> void:
 	_close_btn.pressed.connect(_on_close_pressed)
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if _is_finished:
+		return
+	if event.is_action_pressed("ui_cancel"):
+		accept_event()
+		_on_close_pressed()
+
+
 func _on_action_pressed() -> void:
-	if _context == null:
+	if _context == null or _is_finished:
 		return
 	_steps_done += 1
 	_progress_bar.value = _steps_done
-	# 触控微震动反馈（安卓/iOS 真机生效）
+	MiniGameHelper.play_sfx_safe("ui_click")
 	Input.vibrate_handheld(20)
 
 	if _steps_done < _steps_total:
 		_update_step_button_text()
 		return
 
-	# 完成本局并组装统一 MiniGameResult 返回给主城
-	var res := MiniGameResult.new()
-	res.building_id = _context.building_id
+	_is_finished = true
+	var res := MiniGameHelper.build_result(_context, _context.building_id)
 	res.completed = true
+	res.full_clear = true
 	res.stars = 3
 
 	match _context.building_id:
 		"shop_cat_meal":
 			res.coins_earned = 160
-			res.fish_used = mini(2, EconomyManager.fish)
+			res.items_used = {"salmon": 1}
 			res.fever_duration_sec = 45.0
-			GameManager.show_toast("布偶猫呼噜炫完猫饭！+160 小鱼干，开启热潮 x2！")
 		"shop_grooming":
 			res.coins_earned = 80
 			res.rescued_species_id = ResidentManager.pick_next_stray_species_id()
+			res.accessory_id = "bell"
 		"shop_grilled_fish":
 			res.coins_earned = 210
-			res.fish_used = mini(2, EconomyManager.fish)
+			res.fish_used = mini(2, _context.available_fish)
 			res.fever_duration_sec = 45.0
-			GameManager.show_toast("烤鱼摊连击爆单！+210 小鱼干，开启热潮 x2！")
 		_:
 			res.coins_earned = 100
 
@@ -96,8 +105,11 @@ func _update_step_button_text() -> void:
 
 
 func _on_close_pressed() -> void:
-	var res := MiniGameResult.new()
-	res.building_id = _context.building_id if _context else ""
+	if _is_finished:
+		return
+	_is_finished = true
+	var res := MiniGameHelper.build_result(_context, _context.building_id if _context else "")
 	res.completed = false
+	res.full_clear = false
 	MiniGameBridge.finish_minigame(res)
 	queue_free()

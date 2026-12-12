@@ -2,8 +2,8 @@ class_name TownExpandPopup
 extends Control
 
 ## 小镇六阶版图规划总览弹窗（竖屏 9:16 1080×1920 暖绘本风格）
-## 展示 48×48 宽敞大世界六大渐进解锁区域（平地 / +1层石砌梯田 / 跨溪双邻区 / 跨海半岛 / +2层樱花山巅）、
-## 固定地形锚点增益、镇长等级与小鱼干解锁条件，并支持一键解锁与实时资金刷新。
+## 展示 48×48 宽敞大世界六大渐进解锁区域、真实已实装地标锚点增益、镇长等级与小鱼干解锁条件，
+## 并支持一键解锁、资金与镇长等级实时刷新及键盘 Esc/返回键关闭。
 
 signal expand_confirmed(next_size: int, cost: int)
 signal district_unlock_requested(district_id: String, cost: int, req_level: int)
@@ -19,11 +19,11 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"req_level": 1,
 		"cost": 0,
 		"biome_badge": "平地 · 海湾主街",
-		"anchor_perk": "锚点：钓鱼码头(鲜味+15%) + 鱼形喷泉广场(人气+12%)",
+		"anchor_perk": "锚点：钓鱼码头（周边 5 格鲜味直达 +15%）+ 鱼形喷泉广场（周边 5 格人气商圈 +12%）",
 		"sandbox_desc": "6×6 喷泉广场、外环林荫步道与月牙渔港湾，190+ 格宽敞核心商区",
 		"badge_bg": Color("#E2F3E8"),
-		"badge_border": Color("#4A8F67"),
-		"badge_text": Color("#2E6B47"),
+		"badge_border": Color("#2F7D55"),
+		"badge_text": Color("#1F5A37"),
 	},
 	{
 		"stage": 2,
@@ -32,11 +32,11 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"req_level": 2,
 		"cost": 250,
 		"biome_badge": "+1层石砌高台",
-		"anchor_perk": "锚点：山坡风车水塔 +20%（周边田园菜园与民宅效率提升）",
+		"anchor_perk": "锚点：山坡风车水塔（周边 5 格小菜园 / 民宅 / 猫饭馆效率 +20%）",
 		"sandbox_desc": "石砌挡土墙、4 处石阶与环山风车观景道，150+ 格暖阳田园高台",
 		"badge_bg": Color("#FFF0CE"),
-		"badge_border": Color("#C9892C"),
-		"badge_text": Color("#8A5810"),
+		"badge_border": Color("#A86E14"),
+		"badge_text": Color("#6E4409"),
 	},
 	{
 		"stage": 3,
@@ -45,11 +45,11 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"req_level": 3,
 		"cost": 350,
 		"biome_badge": "跨东溪原木桥",
-		"anchor_perk": "锚点：海港补给船埠 + 汪汪飞盘广场 +20%（周边店铺人气）",
+		"anchor_perk": "锚点：海港补给船埠 + 汪汪飞盘广场（周边 5 格店铺营业额 +20%）",
 		"sandbox_desc": "双木桥迎柯基/柴犬、解锁大骨头烧烤摊与 230+ 格环园阳光草坡",
 		"badge_bg": Color("#FDE7D2"),
-		"badge_border": Color("#C9653B"),
-		"badge_text": Color("#8E3F1D"),
+		"badge_border": Color("#B84925"),
+		"badge_text": Color("#7D3016"),
 	},
 	{
 		"stage": 4,
@@ -58,11 +58,11 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"req_level": 5,
 		"cost": 500,
 		"biome_badge": "跨西溪朱红竹桥",
-		"anchor_perk": "锚点：天然露天热泉眼 +25%（周边温泉/洗护/按摩馆加成）",
+		"anchor_perk": "锚点：天然露天热泉眼（周边 5 格温泉 / 洗护 / 按摩馆收益 +25%）",
 		"sandbox_desc": "朱红双竹桥迎柚子水豚、解锁柚子温泉屋与 190+ 格幽静竹林谷",
 		"badge_bg": Color("#DFEFE5"),
-		"badge_border": Color("#3F7F5E"),
-		"badge_text": Color("#275940"),
+		"badge_border": Color("#2F7D55"),
+		"badge_text": Color("#1F5A37"),
 	},
 	{
 		"stage": 5,
@@ -71,11 +71,11 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"req_level": 7,
 		"cost": 850,
 		"biome_badge": "跨海石拱桥半岛",
-		"anchor_perk": "锚点：暖光海滨灯塔 夜市+20% + 鱼干节舞台（全城节庆/VIP加成）",
+		"anchor_perk": "锚点：暖光海滨灯塔（夜市全城店铺营业额 +20%）",
 		"sandbox_desc": "210+ 格三面环海观景半岛与滨海长廊，打造海景美食露台街区",
 		"badge_bg": Color("#E2EEF8"),
-		"badge_border": Color("#46759E"),
-		"badge_text": Color("#295073"),
+		"badge_border": Color("#35628A"),
+		"badge_text": Color("#1E4263"),
 	},
 	{
 		"stage": 6,
@@ -84,11 +84,11 @@ const STAGE_DEFS: Array[Dictionary] = [
 		"req_level": 9,
 		"cost": 1400,
 		"biome_badge": "+2层鸟居山巅",
-		"anchor_perk": "锚点：招财猫樱花神社 全城+15%（山巅常年微风落樱祈福）",
+		"anchor_perk": "锚点：招财猫樱花神社（全城店铺营业额 +15%）",
 		"sandbox_desc": "双层石墙、朱红鸟居长阶与云端长廊，120+ 格落樱旗舰名店圣境",
 		"badge_bg": Color("#FDE6EE"),
-		"badge_border": Color("#BD5C7D"),
-		"badge_text": Color("#8A3453"),
+		"badge_border": Color("#A34668"),
+		"badge_text": Color("#732643"),
 	},
 ]
 
@@ -141,21 +141,38 @@ func is_district_unlocked(district_id: String) -> bool:
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_ui()
 	_built = true
 	_connect_live_signals()
 	_refresh_view()
-	modulate.a = 0.0
-	var tw: Tween = create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	tw.tween_property(self, "modulate:a", 1.0, 0.14)
+	if DisplayServer.get_name() != "headless":
+		modulate.a = 0.0
+		var tw: Tween = create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		tw.tween_property(self, "modulate:a", 1.0, 0.14)
 
 
 func _exit_tree() -> void:
 	var eco: Node = _get_economy_manager()
 	if eco != null and eco.is_connected("resources_changed", _on_resources_changed):
 		eco.disconnect("resources_changed", _on_resources_changed)
+	var qm: Node = _get_autoload("QuestManager")
+	if qm != null and qm.is_connected("mayor_rank_changed", _on_mayor_rank_changed):
+		qm.disconnect("mayor_rank_changed", _on_mayor_rank_changed)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and not _closing and StorybookUI.is_topmost_overlay(self):
+		_close_popup()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _closing or not StorybookUI.is_topmost_overlay(self):
+		return
+	if event.is_action_pressed("ui_cancel") or (event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).keycode == KEY_ESCAPE):
+		get_viewport().set_input_as_handled()
+		_close_popup()
 
 
 func _get_autoload(autoload_name: String) -> Node:
@@ -178,6 +195,17 @@ func _get_current_coins() -> int:
 	return 0
 
 
+func _resolve_stage_rules(stage_def: Dictionary) -> Dictionary:
+	var did: String = str(stage_def["district_id"])
+	var req_lv: int = int(stage_def["req_level"])
+	var cost: int = int(stage_def["cost"])
+	var layout_def: Dictionary = TownMapLayout.get_stage_def(did)
+	if not layout_def.is_empty():
+		req_lv = int(layout_def.get("req_level", req_lv))
+		cost = int(layout_def.get("cost", cost))
+	return {"req_level": req_lv, "cost": cost}
+
+
 func _derive_unlocked_from_game_manager() -> Array[String]:
 	var result: Array[String] = []
 	var gm: Node = _get_autoload("GameManager")
@@ -197,6 +225,9 @@ func _connect_live_signals() -> void:
 	var eco: Node = _get_economy_manager()
 	if eco != null and not eco.is_connected("resources_changed", _on_resources_changed):
 		eco.connect("resources_changed", _on_resources_changed)
+	var qm: Node = _get_autoload("QuestManager")
+	if qm != null and not qm.is_connected("mayor_rank_changed", _on_mayor_rank_changed):
+		qm.connect("mayor_rank_changed", _on_mayor_rank_changed)
 
 
 func _on_resources_changed(_coins: int, _fish: int, _fame: int) -> void:
@@ -204,10 +235,16 @@ func _on_resources_changed(_coins: int, _fish: int, _fame: int) -> void:
 		_refresh_view()
 
 
+func _on_mayor_rank_changed(new_level: int, _title: String) -> void:
+	_mayor_level = maxi(1, new_level)
+	if _built and not _closing:
+		_refresh_view()
+
+
 func _build_ui() -> void:
 	var backdrop := ColorRect.new()
 	backdrop.name = "Backdrop"
-	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop.color = Color("#3A2719", 0.58)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	backdrop.gui_input.connect(_on_backdrop_input)
@@ -215,10 +252,10 @@ func _build_ui() -> void:
 
 	var margin := MarginContainer.new()
 	margin.name = "SafeMargin"
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(margin)
-	SafeAreaHelper.apply_to_control(margin, 24.0, 80.0, -24.0, -80.0, 960.0)
+	SafeAreaHelper.apply_to_control(margin, 24.0, 72.0, -24.0, -72.0, 960.0)
 
 	var card := PanelContainer.new()
 	card.name = "ExpandOverviewCard"
@@ -227,7 +264,7 @@ func _build_ui() -> void:
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	card.add_theme_stylebox_override(
 		"panel",
-		StorybookUI.make_panel_box(StorybookUI.COL_CREAM, StorybookUI.COL_INK, 4, 28, 24.0, 22.0, 8)
+		StorybookUI.make_panel_box(StorybookUI.COL_CREAM, StorybookUI.COL_INK, 4, 28, 22.0, 20.0, 8)
 	)
 	margin.add_child(card)
 
@@ -241,7 +278,7 @@ func _build_ui() -> void:
 	# 1. Header bar
 	var header := HBoxContainer.new()
 	header.name = "HeaderRow"
-	header.add_theme_constant_override("separation", 12)
+	header.add_theme_constant_override("separation", 10)
 	header.alignment = BoxContainer.ALIGNMENT_CENTER
 	root_vbox.add_child(header)
 
@@ -259,6 +296,7 @@ func _build_ui() -> void:
 
 	_progress_label = Label.new()
 	_progress_label.name = "ProgressCounterLabel"
+	_progress_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_progress_label.add_theme_color_override("font_color", StorybookUI.COL_INK_SOFT)
 	_progress_label.add_theme_font_size_override("font_size", 22)
 	title_vbox.add_child(_progress_label)
@@ -268,7 +306,7 @@ func _build_ui() -> void:
 	coin_pill.name = "CoinBalancePill"
 	coin_pill.add_theme_stylebox_override(
 		"panel",
-		StorybookUI.make_panel_box(Color("#FFF1D0"), StorybookUI.COL_GOLD_DARK, 2, 16, 12.0, 8.0, 0)
+		StorybookUI.make_panel_box(Color("#FFF1D0"), StorybookUI.COL_GOLD_DARK, 2, 16, 10.0, 6.0, 0)
 	)
 	header.add_child(coin_pill)
 
@@ -278,7 +316,7 @@ func _build_ui() -> void:
 	coin_pill.add_child(coin_hbox)
 
 	var coin_icon := TextureRect.new()
-	coin_icon.custom_minimum_size = Vector2(28.0, 28.0)
+	coin_icon.custom_minimum_size = Vector2(26.0, 26.0)
 	coin_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	coin_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	var coin_tex: Texture2D = StorybookUI.load_icon(ICON_COIN_FISH, 32)
@@ -289,15 +327,15 @@ func _build_ui() -> void:
 	_coin_balance_label = Label.new()
 	_coin_balance_label.name = "CoinBalanceLabel"
 	_coin_balance_label.add_theme_color_override("font_color", StorybookUI.COL_INK)
-	_coin_balance_label.add_theme_font_size_override("font_size", 22)
+	_coin_balance_label.add_theme_font_size_override("font_size", 21)
 	coin_hbox.add_child(_coin_balance_label)
 
 	_close_btn = Button.new()
 	_close_btn.name = "CloseButton"
 	_close_btn.text = "✕"
-	_close_btn.custom_minimum_size = Vector2(60.0, 60.0)
-	_close_btn.add_theme_font_size_override("font_size", 26)
-	StorybookUI.style_cta_button(_close_btn, "cream", 18)
+	_close_btn.custom_minimum_size = Vector2(76.0, 76.0)
+	_close_btn.add_theme_font_size_override("font_size", 28)
+	StorybookUI.style_cta_button(_close_btn, "cream", 16)
 	_close_btn.pressed.connect(_close_popup)
 	header.add_child(_close_btn)
 
@@ -346,7 +384,7 @@ func _build_ui() -> void:
 	# 4. Footer bar
 	var footer := HBoxContainer.new()
 	footer.name = "FooterRow"
-	footer.add_theme_constant_override("separation", 14)
+	footer.add_theme_constant_override("separation", 12)
 	footer.alignment = BoxContainer.ALIGNMENT_CENTER
 	root_vbox.add_child(footer)
 
@@ -355,15 +393,15 @@ func _build_ui() -> void:
 	_footer_hint_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_footer_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_footer_hint_label.add_theme_color_override("font_color", StorybookUI.COL_INK_SOFT)
-	_footer_hint_label.add_theme_font_size_override("font_size", 19)
+	_footer_hint_label.add_theme_font_size_override("font_size", 22)
 	footer.add_child(_footer_hint_label)
 
 	var close_footer_btn := Button.new()
 	close_footer_btn.name = "ReturnTownButton"
 	close_footer_btn.text = "返回小镇"
-	close_footer_btn.custom_minimum_size = Vector2(180.0, 62.0)
-	close_footer_btn.add_theme_font_size_override("font_size", 24)
-	StorybookUI.style_cta_button(close_footer_btn, "wood", 18)
+	close_footer_btn.custom_minimum_size = Vector2(180.0, 76.0)
+	close_footer_btn.add_theme_font_size_override("font_size", 25)
+	StorybookUI.style_cta_button(close_footer_btn, "wood", 16)
 	close_footer_btn.pressed.connect(_close_popup)
 	footer.add_child(close_footer_btn)
 
@@ -374,8 +412,9 @@ func _build_stage_card(parent: Control, stage_def: Dictionary) -> void:
 	var biome_badge: String = str(stage_def["biome_badge"])
 	var anchor_perk: String = str(stage_def["anchor_perk"])
 	var sandbox_desc: String = str(stage_def["sandbox_desc"])
-	var req_level: int = int(stage_def["req_level"])
-	var cost: int = int(stage_def["cost"])
+	var rules: Dictionary = _resolve_stage_rules(stage_def)
+	var req_level: int = int(rules["req_level"])
+	var cost: int = int(rules["cost"])
 	var badge_bg: Color = stage_def["badge_bg"] as Color
 	var badge_border: Color = stage_def["badge_border"] as Color
 	var badge_text: Color = stage_def["badge_text"] as Color
@@ -391,21 +430,21 @@ func _build_stage_card(parent: Control, stage_def: Dictionary) -> void:
 	card.add_child(vbox)
 
 	# Row 1: Stage Title + Elevation/Biome Badge
-	var top_row := HBoxContainer.new()
-	top_row.add_theme_constant_override("separation", 10)
-	top_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var top_row := HFlowContainer.new()
+	top_row.add_theme_constant_override("h_separation", 10)
+	top_row.add_theme_constant_override("v_separation", 6)
 	vbox.add_child(top_row)
 
 	var title_lbl := Label.new()
 	title_lbl.name = "StageTitleLabel"
 	title_lbl.text = stage_title
-	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_lbl.add_theme_color_override("font_color", StorybookUI.COL_INK)
-	title_lbl.add_theme_font_size_override("font_size", 25)
+	title_lbl.add_theme_font_size_override("font_size", 26)
 	top_row.add_child(title_lbl)
 
 	var biome_pill := PanelContainer.new()
 	biome_pill.name = "BiomeBadge"
+	biome_pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	biome_pill.add_theme_stylebox_override(
 		"panel",
 		StorybookUI.make_panel_box(badge_bg, badge_border, 2, 12, 10.0, 4.0, 0)
@@ -415,7 +454,7 @@ func _build_stage_card(parent: Control, stage_def: Dictionary) -> void:
 	var biome_lbl := Label.new()
 	biome_lbl.text = biome_badge
 	biome_lbl.add_theme_color_override("font_color", badge_text)
-	biome_lbl.add_theme_font_size_override("font_size", 17)
+	biome_lbl.add_theme_font_size_override("font_size", 20)
 	biome_pill.add_child(biome_lbl)
 
 	# Row 2: Fixed Anchor Perk Summary
@@ -424,7 +463,7 @@ func _build_stage_card(parent: Control, stage_def: Dictionary) -> void:
 	perk_lbl.text = anchor_perk
 	perk_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	perk_lbl.add_theme_color_override("font_color", StorybookUI.COL_MINT_DARK)
-	perk_lbl.add_theme_font_size_override("font_size", 20)
+	perk_lbl.add_theme_font_size_override("font_size", 22)
 	vbox.add_child(perk_lbl)
 
 	# Row 3: Sandbox summary
@@ -433,7 +472,7 @@ func _build_stage_card(parent: Control, stage_def: Dictionary) -> void:
 	desc_lbl.text = sandbox_desc
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc_lbl.add_theme_color_override("font_color", StorybookUI.COL_INK_SOFT)
-	desc_lbl.add_theme_font_size_override("font_size", 18)
+	desc_lbl.add_theme_font_size_override("font_size", 22)
 	vbox.add_child(desc_lbl)
 
 	var divider := ColorRect.new()
@@ -449,23 +488,25 @@ func _build_stage_card(parent: Control, stage_def: Dictionary) -> void:
 
 	var req_vbox := VBoxContainer.new()
 	req_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	req_vbox.add_theme_constant_override("separation", 3)
+	req_vbox.add_theme_constant_override("separation", 4)
 	bottom_row.add_child(req_vbox)
 
 	var level_status_lbl := Label.new()
 	level_status_lbl.name = "LevelStatusLabel"
-	level_status_lbl.add_theme_font_size_override("font_size", 19)
+	level_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	level_status_lbl.add_theme_font_size_override("font_size", 22)
 	req_vbox.add_child(level_status_lbl)
 
 	var cost_status_lbl := Label.new()
 	cost_status_lbl.name = "CostStatusLabel"
-	cost_status_lbl.add_theme_font_size_override("font_size", 19)
+	cost_status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cost_status_lbl.add_theme_font_size_override("font_size", 22)
 	req_vbox.add_child(cost_status_lbl)
 
 	var action_btn := Button.new()
 	action_btn.name = "UnlockButton_%s" % district_id
-	action_btn.custom_minimum_size = Vector2(236.0, 62.0)
-	action_btn.add_theme_font_size_override("font_size", 21)
+	action_btn.custom_minimum_size = Vector2(210.0, 76.0)
+	action_btn.add_theme_font_size_override("font_size", 23)
 	action_btn.pressed.connect(_on_district_action_pressed.bind(district_id, cost, req_level))
 	bottom_row.add_child(action_btn)
 
@@ -505,12 +546,12 @@ func _refresh_view() -> void:
 
 	for stage_def: Dictionary in STAGE_DEFS:
 		var did: String = str(stage_def["district_id"])
-		var req_level: int = int(stage_def["req_level"])
-		var cost: int = int(stage_def["cost"])
 		var entry: Dictionary = _stage_widgets.get(did, {}) as Dictionary
 		if entry.is_empty():
 			continue
 
+		var req_level: int = int(entry["req_level"])
+		var cost: int = int(entry["cost"])
 		var card: PanelContainer = entry["card"] as PanelContainer
 		var level_lbl: Label = entry["level_status"] as Label
 		var cost_lbl: Label = entry["cost_status"] as Label
@@ -524,7 +565,7 @@ func _refresh_view() -> void:
 		if unlocked:
 			card.add_theme_stylebox_override(
 				"panel",
-				StorybookUI.make_panel_box(Color("#F0FAF3"), StorybookUI.COL_MINT_DARK, 2, 20, 18.0, 14.0, 2)
+				StorybookUI.make_panel_box(Color("#F0FAF3"), StorybookUI.COL_MINT_DARK, 2, 20, 16.0, 14.0, 2)
 			)
 			level_lbl.text = "镇长条件：Lv.%d（✓ 已达成）" % req_level
 			level_lbl.add_theme_color_override("font_color", StorybookUI.COL_MINT_DARK)
@@ -533,11 +574,11 @@ func _refresh_view() -> void:
 
 			action_btn.disabled = true
 			action_btn.text = "✓ 已开放"
-			_style_unlocked_badge_button(action_btn)
+			StorybookUI.style_badge_button(action_btn, Color("#DCF2E4"), StorybookUI.COL_MINT_DARK, StorybookUI.COL_MINT_DARK, 16)
 		elif can_unlock:
 			card.add_theme_stylebox_override(
 				"panel",
-				StorybookUI.make_panel_box(Color("#FFF5DD"), StorybookUI.COL_GOLD_DARK, 3, 20, 18.0, 14.0, 4)
+				StorybookUI.make_panel_box(Color("#FFF5DD"), StorybookUI.COL_GOLD_DARK, 3, 20, 16.0, 14.0, 4)
 			)
 			level_lbl.text = "镇长条件：Lv.%d（✓ 已达标）" % req_level
 			level_lbl.add_theme_color_override("font_color", StorybookUI.COL_MINT_DARK)
@@ -548,12 +589,10 @@ func _refresh_view() -> void:
 			action_btn.text = "免费解锁" if cost <= 0 else "解锁区域 (%d)" % cost
 			var cta_variant: String = "gold" if req_level >= 9 else "coral"
 			StorybookUI.style_cta_button(action_btn, cta_variant, 16)
-			action_btn.remove_theme_stylebox_override("disabled")
-			action_btn.remove_theme_color_override("font_disabled_color")
 		else:
 			card.add_theme_stylebox_override(
 				"panel",
-				StorybookUI.make_panel_box(StorybookUI.COL_CREAM_SOFT, StorybookUI.COL_WOOD_LIGHT, 2, 20, 18.0, 14.0, 1)
+				StorybookUI.make_panel_box(StorybookUI.COL_CREAM_SOFT, StorybookUI.COL_WOOD_LIGHT, 2, 20, 16.0, 14.0, 1)
 			)
 			if level_ok:
 				level_lbl.text = "镇长条件：Lv.%d（✓ 已达标）" % req_level
@@ -577,43 +616,7 @@ func _refresh_view() -> void:
 				action_btn.text = "需镇长 Lv.%d" % req_level
 			else:
 				action_btn.text = "需 %d 小鱼干" % cost
-			_style_locked_cream_button(action_btn)
-
-
-func _style_unlocked_badge_button(btn: Button) -> void:
-	var box: StyleBoxFlat = StorybookUI.make_button_box(
-		Color("#DCF2E4"),
-		StorybookUI.COL_MINT_DARK,
-		3,
-		16,
-		12.0,
-		10.0,
-		0
-	)
-	btn.add_theme_stylebox_override("normal", box)
-	btn.add_theme_stylebox_override("hover", box)
-	btn.add_theme_stylebox_override("pressed", box)
-	btn.add_theme_stylebox_override("disabled", box)
-	btn.add_theme_color_override("font_color", StorybookUI.COL_MINT_DARK)
-	btn.add_theme_color_override("font_disabled_color", StorybookUI.COL_MINT_DARK)
-
-
-func _style_locked_cream_button(btn: Button) -> void:
-	var box: StyleBoxFlat = StorybookUI.make_button_box(
-		Color("#EFE3CE"),
-		StorybookUI.COL_WOOD,
-		4,
-		16,
-		12.0,
-		10.0,
-		0
-	)
-	btn.add_theme_stylebox_override("normal", box)
-	btn.add_theme_stylebox_override("hover", box)
-	btn.add_theme_stylebox_override("pressed", box)
-	btn.add_theme_stylebox_override("disabled", box)
-	btn.add_theme_color_override("font_color", StorybookUI.COL_INK_SOFT)
-	btn.add_theme_color_override("font_disabled_color", StorybookUI.COL_INK_SOFT)
+			StorybookUI.style_badge_button(action_btn, Color("#EFE3CE"), StorybookUI.COL_WOOD, StorybookUI.COL_INK_SOFT, 16)
 
 
 func _on_district_action_pressed(district_id: String, cost: int, req_level: int) -> void:
@@ -636,10 +639,12 @@ func _on_backdrop_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			accept_event()
 			_close_popup()
 	elif event is InputEventScreenTouch:
 		var st: InputEventScreenTouch = event as InputEventScreenTouch
 		if st.pressed:
+			accept_event()
 			_close_popup()
 
 
@@ -647,5 +652,8 @@ func _close_popup() -> void:
 	if _closing:
 		return
 	_closing = true
+	var audio: Node = _get_autoload("AudioManager")
+	if audio != null and audio.has_method("play_sfx"):
+		audio.call("play_sfx", "ui_click")
 	closed.emit()
 	queue_free()

@@ -1,13 +1,14 @@
 class_name RecipeCatalog
 extends RefCounted
 
-## 4 家主力店铺的 17 道递进菜谱配置目录（v2.2 菜谱研发树）
+## 店铺配方。可在解锁温泉前预览配方，温泉服务由扩展包定义。
 
 const SHOP_ORDER: Array[String] = [
 	"shop_cat_meal",
 	"shop_grilled_fish",
 	"shop_grooming",
 	"shop_dog_bbq",
+	"shop_capybara_onsen",
 ]
 
 const SHOP_NAMES: Dictionary = {
@@ -15,6 +16,7 @@ const SHOP_NAMES: Dictionary = {
 	"shop_grilled_fish": "炙烤小鱼干摊",
 	"shop_grooming": "蓬松洗护屋",
 	"shop_dog_bbq": "汪汪大骨头烧烤摊",
+	"shop_capybara_onsen": "暖汤柚子温泉屋",
 }
 
 const SHOP_SHORT_NAMES: Dictionary = {
@@ -22,6 +24,7 @@ const SHOP_SHORT_NAMES: Dictionary = {
 	"shop_grilled_fish": "烤鱼摊",
 	"shop_grooming": "洗护屋",
 	"shop_dog_bbq": "汪汪烧烤",
+	"shop_capybara_onsen": "暖汤屋",
 }
 
 const RECIPES: Array[Dictionary] = [
@@ -256,6 +259,9 @@ const RECIPES: Array[Dictionary] = [
 ]
 
 
+const SPRING := preload("res://packs/pack_capybara/capybara_pack_manifest.gd")
+
+
 static func get_shop_ids() -> Array[String]:
 	var result: Array[String] = []
 	for sid in SHOP_ORDER:
@@ -273,14 +279,14 @@ static func get_shop_short_name(shop_id: String) -> String:
 
 static func get_recipes_for_shop(shop_id: String) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	for entry in RECIPES:
+	for entry in RECIPES + SPRING.SERVICES:
 		if str(entry.get("shop_id", "")) == shop_id:
 			result.append(entry.duplicate(true))
 	return result
 
 
 static func get_recipe(recipe_id: String) -> Dictionary:
-	for entry in RECIPES:
+	for entry in RECIPES + SPRING.SERVICES:
 		if str(entry.get("id", "")) == recipe_id:
 			return entry.duplicate(true)
 	return {}
@@ -288,14 +294,14 @@ static func get_recipe(recipe_id: String) -> Dictionary:
 
 static func get_all_recipes() -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
-	for entry in RECIPES:
+	for entry in RECIPES + SPRING.SERVICES:
 		result.append(entry.duplicate(true))
 	return result
 
 
 static func get_starter_recipe_ids() -> Array[String]:
 	var result: Array[String] = []
-	for entry in RECIPES:
+	for entry in RECIPES + SPRING.SERVICES:
 		if bool(entry.get("starter", false)):
 			result.append(str(entry.get("id", "")))
 	return result

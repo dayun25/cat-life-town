@@ -9,3 +9,8 @@ extends Resource
 @export var available_fish: int = 0
 @export var trigger_reason: String = "normal" # "normal" | "vip" | "research" | "upgrade" | "stray_rescue"
 @export var target_species_id: String = ""
+@export var instance_id: String = ""
+@export var staff_bonus: float = 1.0
+@export var is_vip: bool = false
+@export var is_festival: bool = false
+var shift_id: int = 0

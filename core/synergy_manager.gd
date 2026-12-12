@@ -14,6 +14,10 @@ const SYNERGY_RANGE: int = 5
 const MAX_MULTIPLIER: float = 2.0
 
 const COMBO_DEFS: Dictionary = {
+	"lantern_walk": {
+		"id": "lantern_walk", "name": "灯下夜市", "bonus": 0.15,
+		"desc": "夜间靠近暖灯小径，店铺营业额 +15%", "hint": "暖灯小径 5 格内的店铺享受夜间加成",
+	},
 	"fresh_direct": {
 		"id": "fresh_direct",
 		"name": "鲜味直达",
@@ -247,6 +251,7 @@ func _evaluate_synergies(
 	var near_pier: bool = false
 	var near_garden: bool = false
 	var near_cat_tree: bool = false
+	var near_lanterns := false
 	var near_cat_house: bool = false
 	var near_dog_bbq: bool = false
 	var near_grilled_fish: bool = false
@@ -268,6 +273,8 @@ func _evaluate_synergies(
 			near_pier = true
 		elif other_bid == "producer_garden":
 			near_garden = true
+		elif other_bid == "decor_lanterns":
+			near_lanterns = true
 		elif other_bid == "decor_cat_tree":
 			near_cat_tree = true
 		elif other_bid == "housing_cat_house":
@@ -276,6 +283,9 @@ func _evaluate_synergies(
 			near_dog_bbq = true
 		elif other_bid == "shop_grilled_fish":
 			near_grilled_fish = true
+
+	if is_shop and near_lanterns and TimeWeatherManager and TimeWeatherManager.current_phase_id == "night":
+		_append_combo(result, added_ids, "lantern_walk")
 
 	# 1. 鲜味直达 (+15%): shop_cat_meal 或 shop_grilled_fish 邻近 producer_pier
 	if (building_id == "shop_cat_meal" or building_id == "shop_grilled_fish") and near_pier:

@@ -8,6 +8,27 @@ const DISTRICT_ID: String = "capybara_onsen"
 const DISPLAY_NAME: String = "卡皮巴拉温泉街"
 const UNLOCK_COST: int = 500
 const STARTER_SPECIES_ID: String = "capybara_yuzu"
+const SERVICES := [
+	{
+		"id":"spring_yuzu", "shop_id":"shop_capybara_onsen", "name":"暖柚初汤",
+		"starter":true, "price":60, "bonus":0.0, "req_lv":1, "cost_coins":0,
+		"req_item":"", "req_qty":0, "desc":"把成熟的柚子送到客人身边，让香气慢慢散开。"
+	},
+	{
+		"id":"spring_herbs", "shop_id":"shop_capybara_onsen", "name":"薄荷清泉",
+		"starter":false, "price":80, "bonus":0.16, "req_lv":1, "cost_coins":160,
+		"req_item":"catnip", "req_qty":3, "desc":"热气里带一丝薄荷香。设为主打后，每次完整照料多收 20 小鱼干。"
+	},
+	{
+		"id":"spring_autumn", "shop_id":"shop_capybara_onsen", "name":"金秋南瓜汤包",
+		"starter":false, "price":100, "bonus":0.24, "req_lv":2, "cost_coins":320,
+		"req_item":"pumpkin", "req_qty":5, "desc":"泡汤后给水豚端上温热小点。设为主打后，每次完整照料多收 40 小鱼干。"
+	}
+]
+
+
+func get_shop_features() -> Dictionary:
+	return {"shop_capybara_onsen": {"vip": true, "rain": 1.3, "services": SERVICES}}
 
 
 func get_pack_id() -> String:

@@ -1,0 +1,50 @@
+name: Isolated Godot regression
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pinned Godot 4.8 editor
+        run: python scripts/ci_godot.py
+      - name: Check release controls without signing material
+        run: python tests/run_ci_release.py
+      - name: Prove a Godot log error fails even with process exit zero
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          result=0
+          python tests/run_ci.py --scene save_regression.tscn --inject-failure --log-dir ci-logs/probe || result=$?
+          test "$result" -eq 1
+          grep -Fq 'ERROR: EXPECTED_CI_LOG_FAILURE' ci-logs/probe/save_regression.log
+      - name: Run every regression scene in its own disposable project
+        run: python tests/run_ci.py --log-dir ci-logs/scenes
+      - name: Retain import and scene logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: godot-logs-${{ runner.os }}-${{ github.run_attempt }}
+          path: ci-logs/**/*.log
+          if-no-files-found: warn
+          retention-days: 14

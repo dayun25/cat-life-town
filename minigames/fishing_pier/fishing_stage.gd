@@ -36,6 +36,9 @@ var _reel_zone_half_w: float = 0.17
 var _reel_progress: float = 0.0
 var _reel_aligned: bool = false
 var _reel_fish_dir: float = 1.0
+var _reel_is_rare: bool = false
+var _is_festival: bool = false
+var _is_vip: bool = false
 
 # 动态粒子与水纹
 var _ripples: Array[Dictionary] = [] # { pos: Vector2, radius: float, max_r: float, alpha: float }
@@ -123,6 +126,17 @@ func _get_tex(path: String) -> Texture2D:
 
 func setup_angler(species_id: String) -> void:
 	angler_species_id = species_id if species_id != "" else "cat_calico"
+	queue_redraw()
+
+
+func set_event_flags(is_festival: bool, is_vip: bool) -> void:
+	_is_festival = is_festival
+	_is_vip = is_vip
+	queue_redraw()
+
+
+func set_reel_is_rare(is_rare: bool) -> void:
+	_reel_is_rare = is_rare
 	queue_redraw()
 
 
@@ -271,6 +285,8 @@ func _process(delta: float) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if MiniGameHelper.is_emulated_mouse(event):
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
@@ -347,11 +363,17 @@ func _get_cat_pos() -> Vector2:
 
 
 func _get_rod_base() -> Vector2:
-	return _get_cat_pos() + Vector2(68.0, 18.0)
+	var s := _stage_scale()
+	return _get_cat_pos() + Vector2(64.0 * s, 16.0 * s)
+
+
+func _stage_scale() -> float:
+	return clampf(minf(size.x / 720.0, size.y / 900.0), 0.52, 1.15)
 
 
 func _get_rod_tip() -> Vector2:
 	var base := _get_rod_base()
+	var s := _stage_scale()
 	var bend_y := 0.0
 	var bend_x := 0.0
 	match phase:
@@ -372,7 +394,7 @@ func _get_rod_tip() -> Vector2:
 			bend_x = 18.0 + (_reel_fish_pos - 0.5) * 34.0
 		VisualPhase.CATCH:
 			bend_y = -24.0 + sin(_anim_t * 3.0) * 6.0
-	return base + Vector2(188.0 + bend_x, -126.0 + bend_y)
+	return base + Vector2((188.0 + bend_x) * s, (-126.0 + bend_y) * s)
 
 
 func _get_bobber_home() -> Vector2:
@@ -404,14 +426,14 @@ func _get_active_bobber_pos() -> Vector2:
 
 
 func _get_catch_showcase_pos() -> Vector2:
-	return Vector2(size.x * 0.5, size.y * 0.35)
+	return Vector2(size.x * 0.5, size.y * 0.28)
 
 
 func _get_tension_track_rect() -> Rect2:
-	var w := minf(size.x - 84.0, 880.0)
-	var h := 80.0
+	var w := clampf(size.x - 64.0, 220.0, 860.0)
+	var h := clampf(size.y * 0.095, 56.0, 80.0)
 	var x := (size.x - w) * 0.5
-	var y := size.y * 0.80 - h * 0.5
+	var y := size.y * 0.78 - h * 0.5
 	return Rect2(x, y, w, h)
 
 
@@ -482,6 +504,19 @@ func _draw_sky_and_hills() -> void:
 	# 岸边暖木护岸线
 	draw_line(Vector2(0.0, hy), Vector2(size.x, hy), Color("#9FD1B4"), 5.0)
 
+	# 海滨鱼干节彩旗装饰
+	if _is_festival:
+		var flags: int = 9
+		var prev_p := Vector2(16.0, 14.0)
+		for fi in range(1, flags + 1):
+			var t := float(fi) / float(flags)
+			var cur_p := Vector2(lerpf(16.0, size.x - 16.0, t), 14.0 + sin(t * PI) * 26.0)
+			draw_line(prev_p, cur_p, COLOR_OUTLINE, 2.5, true)
+			var mid := (prev_p + cur_p) * 0.5
+			var fcol := Color("#F26C4F") if fi % 3 == 0 else (Color("#F7C844") if fi % 3 == 1 else Color("#5BB685"))
+			draw_colored_polygon(PackedVector2Array([prev_p, cur_p, mid + Vector2(0.0, 22.0)]), fcol)
+			prev_p = cur_p
+
 
 func _draw_water_canal() -> void:
 	var hy := _get_horizon_y()
@@ -525,19 +560,20 @@ func _draw_pier_and_cat() -> void:
 	draw_circle(Vector2.ZERO, 220.0, Color("#3A7C96", 0.26))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
+	var s := _stage_scale()
 	if pier_tex != null:
-		var p_sz := Vector2(490.0, 490.0)
+		var p_sz := Vector2(460.0, 460.0) * s
 		var p_rect := Rect2(pier_anchor - Vector2(p_sz.x * 0.48, p_sz.y * 0.56), p_sz)
 		draw_texture_rect(pier_tex, p_rect, false)
 	else:
 		# 兜底绘本木码头甲板
-		var deck := Rect2(0.0, pier_anchor.y - 26.0, size.x * 0.42, 86.0)
+		var deck := Rect2(0.0, pier_anchor.y - 26.0 * s, size.x * 0.42, 86.0 * s)
 		draw_rect(deck, COLOR_WOOD, true)
 		draw_rect(deck, COLOR_OUTLINE, false, 4.0)
 		for px in range(44, int(deck.size.x), 54):
 			draw_line(Vector2(px, deck.position.y), Vector2(px, deck.position.y + deck.size.y), COLOR_WOOD_DARK, 3.0)
 
-	# 垂钓三花猫（随阶段呼吸/发力/开心弹跳）
+	# 垂钓猫咪（支持任意已派驻店员，含扩展包贴图回退）
 	var cat_pos := _get_cat_pos()
 	var bounce_y := sin(_anim_t * 2.6) * 4.0
 	var tilt := 0.0
@@ -553,21 +589,21 @@ func _draw_pier_and_cat() -> void:
 		bounce_y = -hop * 18.0
 		scale_v = Vector2(1.0 + hop * 0.04, 1.0 - hop * 0.03)
 
-	var cat_tex := _get_tex("res://assets/textures/species/%s.png" % angler_species_id)
+	var cat_tex := MiniGameHelper.load_species_texture(angler_species_id)
 	if cat_tex == null:
 		cat_tex = _get_tex("res://assets/textures/species/cat_calico.png")
 
 	# 小猫脚下柔和投影
-	draw_set_transform(cat_pos + Vector2(0.0, 74.0), 0.0, Vector2(1.0, 0.30))
-	draw_circle(Vector2.ZERO, 68.0, Color(COLOR_OUTLINE, 0.18))
+	draw_set_transform(cat_pos + Vector2(0.0, 70.0 * s), 0.0, Vector2(1.0, 0.30))
+	draw_circle(Vector2.ZERO, 64.0 * s, Color(COLOR_OUTLINE, 0.18))
 	draw_set_transform(cat_pos + Vector2(0.0, bounce_y), tilt, scale_v)
 
 	if cat_tex != null:
-		var c_sz := Vector2(198.0, 198.0)
+		var c_sz := Vector2(190.0, 190.0) * s
 		draw_texture_rect(cat_tex, Rect2(-c_sz * 0.5, c_sz), false)
 	else:
-		draw_circle(Vector2.ZERO, 52.0, Color("#FFF8F0"))
-		draw_arc(Vector2.ZERO, 52.0, 0.0, TAU, 32, COLOR_OUTLINE, 3.5, true)
+		draw_circle(Vector2.ZERO, 48.0 * s, Color("#FFF8F0"))
+		draw_arc(Vector2.ZERO, 48.0 * s, 0.0, TAU, 32, COLOR_OUTLINE, 3.5, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -701,6 +737,17 @@ func _draw_reel_hud() -> void:
 		track_rect.size.y - 10.0
 	)
 	draw_style_box(_zone_active_sb if _reel_aligned else _zone_idle_sb, zone_rect)
+
+	# 稀有鱼专属：捕获区正中央黄金精准加分核心带（色盲友好：带菱形标记）
+	if _reel_is_rare:
+		var core_w: float = zone_rect.size.x * 0.42
+		var core_rect := Rect2(zone_rect.get_center().x - core_w * 0.5, zone_rect.position.y + 4.0, core_w, zone_rect.size.y - 8.0)
+		draw_rect(core_rect, Color("#FFE270", 0.55), true)
+		draw_rect(core_rect, Color("#B87414", 0.85), false, 2.5)
+		var cc := core_rect.get_center()
+		draw_colored_polygon(PackedVector2Array([
+			cc + Vector2(0.0, -9.0), cc + Vector2(8.0, 0.0), cc + Vector2(0.0, 9.0), cc + Vector2(-8.0, 0.0)
+		]), Color("#FFF8D6", 0.85))
 
 	# 4. 轨道上的小金鱼图标（游动摆尾）
 	var fx := track_rect.position.x + _reel_fish_pos * track_rect.size.x

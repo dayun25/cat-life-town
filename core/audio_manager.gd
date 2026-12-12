@@ -1,12 +1,12 @@
 extends Node
 
 ## 全局音频管理器（Autoload）
-## 统一管理主城多曲目循环 BGM（CC0 长曲目轮播）、多通道 SFX 对象池与静音/切歌开关；
-## 后期可直接用同名素材覆盖 res://assets/audio/，零代码改动。
+## 读取偏好后再启动播放。背景、环境声与音效分轨控制。
 
 const AUDIO_DIR := "res://assets/audio/"
 
 const SFX_FILES: Dictionary = {
+	"serve_bell": "stage_sparkle.wav",
 	"ui_click": "ui_click.wav",
 	"build_place": "build_place.wav",
 	"coin_earn": "coin_earn.wav",
@@ -23,152 +23,218 @@ const SFX_FILES: Dictionary = {
 	"stage_sparkle": "stage_sparkle.wav",
 }
 
-const BGM_PLAYLIST: Array[Dictionary] = [
-	{"file": "bgm_hot_springs_town.ogg", "title": "温泉小街"},
+const BGM_PLAYLIST := [
+	["温泉小街", "bgm_hot_springs_town.ogg"],
+	["月亮靠岸", "bgm_moon_pier.ogg"],
+	["翻面正好", "bgm_skillet.ogg"],
 ]
-const FALLBACK_BGM := "bgm_town_lofi.wav"
-const SFX_POOL_SIZE: int = 8
-
-var bgm_enabled: bool = true
-var sfx_enabled: bool = true
-
+const SETTINGS_PATH := "user://settings.cfg"
+const SFX_POOL_SIZE := 8
+var bgm_enabled := true
+var sfx_enabled := true
+var vibration_enabled := true
+var levels := {"Master": 0.8, "BGM": 0.7, "SFX": 0.85}
 var _bgm_player: AudioStreamPlayer
+var _ambience: AudioStreamPlayer
 var _sfx_pool: Array[AudioStreamPlayer] = []
-var _sfx_cursor: int = 0
-var _streams: Dictionary = {}
-var _cooldowns: Dictionary = {}
-var _available_bgm: Array[Dictionary] = []
-var _bgm_idx: int = 0
+var _sfx_cursor := 0
+var _streams := {}
+var _cooldowns := {}
+var _bgm_idx := 0
+var _location := ""
+var _blend: Tween
+var _ambience_blend: Tween
+var _soundscape := ""
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_bgm_player = AudioStreamPlayer.new()
-	_bgm_player.volume_db = -10.0
-	_bgm_player.finished.connect(_on_bgm_finished)
-	add_child(_bgm_player)
-
-	for _i in range(SFX_POOL_SIZE):
-		var p := AudioStreamPlayer.new()
-		add_child(p)
-		_sfx_pool.append(p)
-
-	_preload_all()
-	_discover_bgm()
-	play_bgm()
-
-
-func _preload_all() -> void:
-	for key in SFX_FILES.keys():
-		var path: String = AUDIO_DIR + str(SFX_FILES[key])
-		if ResourceLoader.exists(path):
-			_streams[key] = load(path)
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	bgm_enabled = cfg.get_value("audio", "music", true)
+	sfx_enabled = cfg.get_value("audio", "sound", true)
+	vibration_enabled = cfg.get_value("controls", "vibrate", true)
+	for bus in levels:
+		if AudioServer.get_bus_index(bus) < 0:
+			AudioServer.add_bus()
+			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus)
+		set_volume(bus, cfg.get_value("audio", bus, levels[bus]), false)
+	_bgm_player = _make_player("BGM")
+	_ambience = _make_player("SFX")
+	for i in SFX_POOL_SIZE:
+		_sfx_pool.append(_make_player("SFX"))
+	_sync_mutes()
+	_bind_events.call_deferred()
 
 
-func _discover_bgm() -> void:
-	_available_bgm.clear()
-	for entry in BGM_PLAYLIST:
-		var path := AUDIO_DIR + str(entry["file"])
-		if ResourceLoader.exists(path):
-			_available_bgm.append({"path": path, "title": str(entry["title"])})
-	if _available_bgm.is_empty():
-		var fb := AUDIO_DIR + FALLBACK_BGM
-		if ResourceLoader.exists(fb):
-			_available_bgm.append({"path": fb, "title": "默认小镇"})
+func _make_player(bus: String) -> AudioStreamPlayer:
+	var p := AudioStreamPlayer.new()
+	p.bus = bus
+	add_child(p)
+	return p
 
 
-func play_bgm() -> void:
-	if not bgm_enabled or _available_bgm.is_empty():
+func _bind_events() -> void:
+	MiniGameBridge.minigame_requested.connect(_enter_shop)
+	MiniGameBridge.minigame_completed.connect(_leave_shop)
+	MiniGameBridge.launch_failed.connect(_leave_shop)
+	TimeWeatherManager.phase_changed.connect(_refresh)
+	TimeWeatherManager.weather_changed.connect(_refresh)
+	_refresh()
+
+
+func _enter_shop(ctx: MiniGameContext) -> void:
+	_location = ctx.building_id
+	_refresh()
+
+
+func _leave_shop(_result: Variant) -> void:
+	_location = ""
+	_refresh()
+
+
+func _refresh(_id := "", _name := "", _tint := Color.WHITE) -> void:
+	var kitchen := _location in ["shop_grilled_fish", "shop_dog_bbq", "shop_cat_meal"]
+	var hot_spring := _location in ["shop_grooming", "shop_capybara_onsen"]
+	var track := 1 if TimeWeatherManager.current_phase_id in ["night", "evening"] else 0
+	var ambience := "rain" if TimeWeatherManager.current_weather == "rainy" else "sea"
+	if kitchen:
+		track = 2
+		ambience = "hearth"
+	elif hot_spring:
+		track = 0
+		ambience = "spring"
+	_set_music(track)
+	if ambience != _soundscape:
+		_soundscape = ambience
+		if _ambience_blend:
+			_ambience_blend.kill()
+		_ambience_blend = _crossfade(_ambience, "amb_%s.ogg" % ambience, -7.0)
+
+
+func _set_music(idx: int) -> void:
+	if _bgm_idx == idx and _bgm_player.stream != null:
 		return
-	var entry: Dictionary = _available_bgm[_bgm_idx % _available_bgm.size()]
-	var stream := load(str(entry["path"]))
+	_bgm_idx = idx
+	if _blend:
+		_blend.kill()
+	_blend = _crossfade(_bgm_player, BGM_PLAYLIST[idx][1], -10.0)
+
+
+func _crossfade(player: AudioStreamPlayer, file: String, volume: float) -> Tween:
+	# 无头测试不创建活跃的音频解码器；单独用可渲染窗口验证音频生命周期。
+	if DisplayServer.get_name() == "headless":
+		return null
+	var stream := load(AUDIO_DIR + file) as AudioStreamOggVorbis
 	if stream == null:
-		return
-
-	# 若只有 1 首曲目则单曲循环；有多首长曲目时关闭单曲循环，播完自动轮播下一首！
-	var single_track := _available_bgm.size() <= 1
-	if stream is AudioStreamOggVorbis:
-		(stream as AudioStreamOggVorbis).loop = single_track
-	elif stream is AudioStreamMP3:
-		(stream as AudioStreamMP3).loop = single_track
-	elif stream is AudioStreamWAV:
-		var wav := stream as AudioStreamWAV
-		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD if single_track else AudioStreamWAV.LOOP_DISABLED
-		wav.loop_begin = 0
-		if wav.mix_rate > 0:
-			var bytes_per_sample := 2 if wav.format == AudioStreamWAV.FORMAT_16_BITS else 1
-			var channels := 2 if wav.stereo else 1
-			wav.loop_end = wav.data.size() / maxi(1, bytes_per_sample * channels)
-
-	if _bgm_player.stream != stream:
-		_bgm_player.stream = stream
-		_bgm_player.play()
-	elif not _bgm_player.playing:
-		_bgm_player.play()
-
-
-func _on_bgm_finished() -> void:
-	if not bgm_enabled or _available_bgm.is_empty():
-		return
-	_bgm_idx = (_bgm_idx + 1) % _available_bgm.size()
-	play_bgm()
+		return null
+	stream.loop = true
+	var fade := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	if player.playing:
+		fade.tween_property(player, "volume_db", -48.0, 0.28)
+	fade.tween_callback(func() -> void:
+		player.stop()
+		player.stream = stream
+		player.volume_db = -48.0
+		player.play()
+	)
+	fade.tween_property(player, "volume_db", volume, 0.5)
+	return fade
 
 
 func next_bgm_track() -> String:
-	if _available_bgm.is_empty():
-		return "无曲目"
-	_bgm_idx = (_bgm_idx + 1) % _available_bgm.size()
-	bgm_enabled = true
-	play_bgm()
+	set_bgm_enabled(true)
+	_set_music((_bgm_idx + 1) % BGM_PLAYLIST.size())
 	return get_current_bgm_title()
 
 
 func get_current_bgm_title() -> String:
-	if _available_bgm.is_empty():
-		return ""
-	return str(_available_bgm[_bgm_idx % _available_bgm.size()]["title"])
+	return BGM_PLAYLIST[_bgm_idx][0]
+
+
+func save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("audio", "music", bgm_enabled)
+	cfg.set_value("audio", "sound", sfx_enabled)
+	cfg.set_value("controls", "vibrate", vibration_enabled)
+	for bus in levels:
+		cfg.set_value("audio", bus, levels[bus])
+	if cfg.save(SETTINGS_PATH) != OK:
+		GameManager.show_toast("偏好暂时无法保存，请检查存储空间。")
+
+
+func set_volume(bus: String, value: float, persist := true) -> void:
+	if not levels.has(bus):
+		return
+	levels[bus] = clampf(value, 0.0, 1.0)
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(bus), linear_to_db(levels[bus]) if levels[bus] > 0.0 else -80.0)
+	if persist:
+		save_settings()
+
+
+func _sync_mutes() -> void:
+	AudioServer.set_bus_mute(AudioServer.get_bus_index("BGM"), not bgm_enabled)
+	AudioServer.set_bus_mute(AudioServer.get_bus_index("SFX"), not sfx_enabled)
 
 
 func set_bgm_enabled(enabled: bool) -> void:
 	bgm_enabled = enabled
-	if bgm_enabled:
-		play_bgm()
-	elif _bgm_player.playing:
-		_bgm_player.stop()
+	_sync_mutes()
+	save_settings()
 
 
 func set_sfx_enabled(enabled: bool) -> void:
 	sfx_enabled = enabled
+	_sync_mutes()
+	save_settings()
 
 
 func toggle_mute() -> bool:
-	var next_state := not (bgm_enabled or sfx_enabled)
-	set_bgm_enabled(next_state)
-	set_sfx_enabled(next_state)
-	return next_state
+	bgm_enabled = is_muted()
+	sfx_enabled = bgm_enabled
+	_sync_mutes()
+	save_settings()
+	return bgm_enabled
 
 
 func is_muted() -> bool:
-	return not bgm_enabled and not sfx_enabled
+	return not (bgm_enabled or sfx_enabled)
+
+
+func vibrate(duration_ms := 20) -> void:
+	if vibration_enabled and OS.has_feature("mobile"):
+		Input.vibrate_handheld(duration_ms)
 
 
 func play_sfx(sfx_key: String, volume_db: float = -2.0, pitch_jitter: float = 0.05, min_interval_sec: float = 0.0) -> void:
-	if not sfx_enabled:
+	if not sfx_enabled or DisplayServer.get_name() == "headless" or not SFX_FILES.has(sfx_key):
 		return
-	var stream: AudioStream = _streams.get(sfx_key)
-	if stream == null:
+	var now := Time.get_ticks_msec() * 0.001
+	if now - float(_cooldowns.get(sfx_key, -999.0)) < min_interval_sec:
 		return
-
-	if min_interval_sec > 0.0:
-		var now := Time.get_ticks_msec() * 0.001
-		var last: float = float(_cooldowns.get(sfx_key, -999.0))
-		if now - last < min_interval_sec:
-			return
-		_cooldowns[sfx_key] = now
-
-	var player: AudioStreamPlayer = _sfx_pool[_sfx_cursor]
+	_cooldowns[sfx_key] = now
+	if not _streams.has(sfx_key):
+		_streams[sfx_key] = load(AUDIO_DIR + SFX_FILES[sfx_key])
+	var player := _sfx_pool[_sfx_cursor]
+	for p in _sfx_pool:
+		if not p.playing:
+			player = p
+			break
 	_sfx_cursor = (_sfx_cursor + 1) % _sfx_pool.size()
-	player.stream = stream
+	player.stream = _streams[sfx_key]
 	player.volume_db = volume_db
-	player.pitch_scale = 1.0 + randf_range(-pitch_jitter, pitch_jitter) if pitch_jitter > 0.0 else 1.0
+	player.pitch_scale = 1.0 + randf_range(-pitch_jitter, pitch_jitter)
 	player.play()
+
+
+func _exit_tree() -> void:
+	if _blend:
+		_blend.kill()
+	if _ambience_blend:
+		_ambience_blend.kill()
+	for player in [_bgm_player, _ambience] + _sfx_pool:
+		if is_instance_valid(player):
+			player.stop()
+			player.stream = null
+	_streams.clear()
+	_sfx_pool.clear()

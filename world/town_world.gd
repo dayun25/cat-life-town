@@ -43,7 +43,34 @@ const CORE_BUILDING_IDS: Array[String] = [
 @onready var _dock_row: HBoxContainer = $HUD/BottomBar/DockRow
 @onready var _minigame_layer: CanvasLayer = $MinigameLayer
 
-var _overlay_layer: CanvasLayer
+const Journey := preload("res://world/town_journey.gd")
+var _journey: Node
+
+signal system_menu_requested
+signal placement_confirmed(instance_id: String, cell: Vector2i)
+signal building_inspected(instance_id: String)
+
+const OverlayStack := preload("res://world/town_overlays.gd")
+var _overlay_layer: OverlayStack
+var _instances: Dictionary = {} # instance_id -> TownBuilding
+var _ambient_props: Dictionary = {} # cell -> Node2D
+var _system_btn: Button
+var _placement_confirm: Button
+var _preview_cell := Vector2i.ZERO
+var _preview_pinned := false
+var _preview_key: Array = []
+var _quoted_cost := -1
+var _pending_ledger: Dictionary = {}
+var is_new_town := false
+var _town_ready := false
+var _transaction_busy := false
+var _income: Dictionary = {}
+var _income_delay := 0.0
+var _transition: ColorRect
+var _transition_tween: Tween
+var _active_game: Node
+var _old_auto_quit: bool
+var _old_back_quit: bool
 var _atmosphere_overlay: Node
 var _status_strip: HBoxContainer
 var _time_weather_badge: Button
@@ -73,6 +100,7 @@ var _build_drawer: PanelContainer
 var _build_cards_row: HBoxContainer
 var _build_status_bar: PanelContainer
 var _build_status_label: Label
+var _cards: Dictionary = {}
 var _pack_build_buttons: Dictionary = {} # building_id -> Control
 
 # 扩展包（东侧断桥 / 汪汪公园区）状态
@@ -81,7 +109,7 @@ var _broken_bridge_prop: Node2D
 var _bridge_landmark: Node2D
 var _bridge_sprite: Sprite2D
 var _bridge_badge: Label
-var _bridge_popup: PanelContainer
+var _bridge_popup: Control
 
 # 街角脏流浪猫刷新状态
 var _stray_cats: Array[Node2D] = []
@@ -100,15 +128,25 @@ var _edit_demolish_btn: Button
 
 
 func _ready() -> void:
-	_overlay_layer = CanvasLayer.new()
+	_old_auto_quit = get_tree().auto_accept_quit
+	_old_back_quit = get_tree().quit_on_go_back
+	get_tree().auto_accept_quit = false
+	get_tree().quit_on_go_back = false
+	_overlay_layer = OverlayStack.new()
 	_overlay_layer.name = "OverlayLayer"
 	_overlay_layer.layer = 8
 	add_child(_overlay_layer)
+	_overlay_layer.blocked_changed.connect(_on_overlay_changed)
+	get_viewport().gui_focus_changed.connect(_on_focus_changed)
 
 	_top_bar.add_theme_stylebox_override("panel", StorybookUI.make_panel_box(Color("#FFF8EC", 0.95), StorybookUI.COL_INK, 3, 22, 12.0, 8.0, 5))
 	_bottom_bar.add_theme_stylebox_override("panel", StorybookUI.make_panel_box(Color("#FFF6E4", 0.96), StorybookUI.COL_INK, 3, 24, 14.0, 10.0, 6))
 	_style_toast_banner()
 
+	_top_bar.offset_top = 10
+	_top_bar.offset_bottom = 108
+	_bottom_bar.offset_top = -134
+	_bottom_bar.offset_bottom = -12
 	_setup_hud_buttons()
 	_setup_status_strip()
 	_setup_build_drawer()
@@ -116,35 +154,30 @@ func _ready() -> void:
 	_setup_edit_action_bar()
 	_connect_signals()
 
-	# 调整 Toast 位置避开顶部昼夜/目标状态条与活动横幅，并统一应用多比例自适应限宽 + 移动端安全区
-	_toast_label.offset_top = 226.0
-	_toast_label.offset_bottom = 286.0
-	var extra_top: Array[Control] = [_status_strip, _event_banner]
-	var extra_bottom: Array[Control] = [_build_drawer, _build_status_bar, _edit_action_bar]
-	SafeAreaHelper.apply_to_town_hud(_top_bar, _toast_label, _bottom_bar, extra_bottom, SafeAreaHelper.DEFAULT_HUD_MAX_W, extra_top)
+	_toast_label.offset_top = 298
+	_toast_label.offset_bottom = 388
+	_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_layout_hud()
+	get_viewport().size_changed.connect(_layout_hud)
 
-	# 优先读取本地存档，并在还原前先同步已解锁的扩展包目录（确保跨区动物与建筑正常恢复）
+	# apply_loaded_data 在还原居民和建筑前同步已解锁的扩展包目录。
 	var loaded: Dictionary = SaveManager.load_game()
+	is_new_town = SaveManager.load_status == "none" and not SaveManager.write_blocked
 	var prev_saved_unix: int = int(loaded.get("last_saved_unix", 0))
 	var saved_layout_ver: int = int(loaded.get("map_layout_version", 0))
-	if loaded.has("unlocked_districts"):
-		var raw_districts: Variant = loaded.get("unlocked_districts", [])
-		if typeof(raw_districts) == TYPE_ARRAY:
-			PackLoader.sync_unlocked_districts(raw_districts as Array)
 	var raw_buildings_var: Variant = loaded.get("buildings", [])
 	var raw_buildings: Array = raw_buildings_var as Array if typeof(raw_buildings_var) == TYPE_ARRAY else []
 
-	var has_loaded_save: bool = SaveManager.apply_loaded_data(loaded) and not raw_buildings.is_empty()
+	var has_loaded_save: bool = SaveManager.apply_loaded_data(loaded)
+	GameManager.placed_buildings.clear()
 	_ground.set_unlocked_districts(GameManager.unlocked_districts)
 	_setup_astar()
 
 	# 按屏幕分辨率与长宽比自适应居中聚焦 48×48 中央渔港喷泉广场
 	_apply_responsive_camera_framing()
-	get_viewport().size_changed.connect(_on_viewport_resized)
 
 	if has_loaded_save:
 		QuestManager.set_loading_state(true)
-		GameManager.placed_buildings.clear()
 		var needs_v4_migration: bool = saved_layout_ver < 4
 		for b_entry_var in raw_buildings:
 			if typeof(b_entry_var) != TYPE_DICTIONARY:
@@ -152,24 +185,27 @@ func _ready() -> void:
 			var b_entry: Dictionary = b_entry_var as Dictionary
 			var bid: String = str(b_entry.get("building_id", ""))
 			if not GameManager.building_catalog.has(bid):
+				_protect_save(bid)
 				continue
 			var b_data: BuildingData = GameManager.building_catalog[bid] as BuildingData
 			var cell := Vector2i(int(b_entry.get("x", 17)), int(b_entry.get("y", 20)))
-			var lv: int = int(b_entry.get("level", GameManager.get_shop_level(bid)))
-			if needs_v4_migration:
+			var iid := str(b_entry.get("instance_id", bid))
+			var lv: int = int(b_entry.get("level", GameManager.get_shop_level(iid)))
+			if needs_v4_migration or not _can_place_building(b_data, cell):
 				cell = _migrate_legacy_cell_to_v4(bid, b_data, cell, saved_layout_ver)
-			elif not _can_place_building(b_data, cell):
-				cell = _migrate_legacy_cell_to_v4(bid, b_data, cell, saved_layout_ver)
-			if cell.x >= 0 and cell.y >= 0:
-				_place_building_internal(bid, cell, true, lv)
+			if _can_place_building(b_data, cell):
+				_place_building_internal(bid, cell, true, lv, iid)
+			else:
+				_protect_save(bid)
 		_ensure_starter_spots_present(false)
 		_ensure_unlocked_anchor_buildings()
 		QuestManager.set_loading_state(false)
 		SynergyManager.recalculate(GameManager.placed_buildings)
-		_check_and_show_offline_earnings(prev_saved_unix)
-		SaveManager.save_game()
+		if not SaveManager.write_blocked:
+			_check_and_show_offline_earnings(prev_saved_unix)
+			_save_progress()
 		if needs_v4_migration:
-			GameManager.show_toast("小镇已无损扩建至 48×48 宽敞六阶大世界！猫猫们的散步街区宽敞多啦~")
+			GameManager.show_toast("小镇已扩建至 48×48，部分建筑已迁移到可用空地。")
 		else:
 			GameManager.show_toast("欢迎回到猫咪生活小镇！店铺与码头已就位，点击建筑查看经营详情~")
 	else:
@@ -178,8 +214,9 @@ func _ready() -> void:
 		_ensure_unlocked_anchor_buildings()
 		QuestManager.set_loading_state(false)
 		SynergyManager.recalculate(GameManager.placed_buildings)
-		SaveManager.save_game()
-		GameManager.show_toast("欢迎来到 48×48 宽敞猫咪生活小镇！点击店铺营业，提升镇长等级逐步解锁六大区域~")
+		if not SaveManager.write_blocked:
+			_save_progress()
+		GameManager.show_toast("听，喷泉旁传来一声小小的喵……")
 
 	# 生成固定地形锚点地标、外围树林、沿街路灯、浮动解锁路标、常驻动物与昼夜光影氛围层
 	PackLoader.sync_unlocked_packs()
@@ -201,15 +238,51 @@ func _ready() -> void:
 	_sync_all_shortage_badges()
 	_sync_vip_visitor_from_event_manager()
 	_refresh_resource_hud(EconomyManager.coins, EconomyManager.fish, EconomyManager.fame)
+	_town_ready = true
+	QuestManager.refresh_available_orders()
+	_refresh_cards()
+	_journey = Journey.new()
+	add_child(_journey)
+	_journey.setup(self)
+	if SaveManager.write_blocked:
+		_system_btn.text = "只读"
+		_system_btn.tooltip_text = SaveManager.last_error
+	if not SaveManager.recovery_message.is_empty():
+		_show_toast(SaveManager.recovery_message)
+		_toast_timer = 12.0
+
+
+func _layout_hud() -> void:
+	var extra_top: Array[Control] = [_status_strip]
+	var extra_bottom: Array[Control] = [_build_drawer, _build_status_bar, _edit_action_bar]
+	SafeAreaHelper.apply_to_town_hud(_top_bar, _toast_label, _bottom_bar, extra_bottom, 1040, extra_top)
+
+
+func _protect_save(bid: String) -> void:
+	SaveManager.write_blocked = true
+	SaveManager.last_error = "无法完整恢复建筑 %s，原档已保留，暂停保存。请检查扩展包或恢复备份。" % bid
+	SaveManager.recovery_message = SaveManager.last_error
+
+
+func _save_progress() -> bool:
+	if SaveManager.save_game():
+		return true
+	_show_save_failure.call_deferred()
+	return false
+
+
+func _show_save_failure() -> void:
+	_show_toast("未保存进度 · " + SaveManager.last_error)
+	_toast_timer = 8.0
 
 
 func _migrate_legacy_cell_to_v4(bid: String, b_data: BuildingData, old_cell: Vector2i, prev_ver: int = 3) -> Vector2i:
 	if bid == "producer_pier":
 		return Vector2i(15, 31)
-	if bid == "producer_supply_dock" and GameManager.unlocked_districts.has("dog_park"):
+	if bid == "producer_supply_dock" and GameManager.unlocked_districts.has("dog_park") and not _occupied_cells.has(Vector2i(31, 31)):
 		return Vector2i(31, 31)
 	var offset: Vector2i = Vector2i(8, 8) if prev_ver >= 3 else Vector2i(14, 14)
-	var preferred: Vector2i = old_cell + offset
+	var preferred: Vector2i = old_cell + offset if prev_ver < 4 else old_cell
 	var fallback: Vector2i = TownMapLayout.find_nearest_free_stage1_cell(preferred, b_data.footprint, _occupied_cells)
 	if fallback.x >= 0:
 		return fallback
@@ -221,17 +294,12 @@ func _apply_responsive_camera_framing() -> void:
 	_camera.position = IsoGrid.grid_to_world(Vector2i(22, 23)) + Vector2(0.0, 20.0)
 	var vp_size: Vector2 = get_viewport_rect().size
 	if vp_size.x > 0.0 and vp_size.y > 0.0:
-		var ideal_zoom: float = clampf(vp_size.x / 1380.0, 0.62, 1.08)
+		var ideal_zoom: float = clampf(vp_size.x / 1120.0, 0.78, 1.16)
 		_camera.zoom = Vector2(ideal_zoom, ideal_zoom)
 		if _camera.has_method("set_target_zoom_immediate"):
 			_camera.call("set_target_zoom_immediate", ideal_zoom)
 		else:
 			_camera.set("_target_zoom", ideal_zoom)
-
-
-func _on_viewport_resized() -> void:
-	if _bridge_popup != null and is_instance_valid(_bridge_popup):
-		_resize_bridge_popup()
 
 
 func _process(delta: float) -> void:
@@ -249,40 +317,12 @@ func _process(delta: float) -> void:
 			_spawn_stray_cat()
 			_stray_spawn_timer = STRAY_RESPAWN_DELAY
 
-	# 建造模式 / 移动建筑模式实时显示网格预览（支持三层高程智能拾取） + 邻接商圈组合提示
-	if not MiniGameBridge.is_in_minigame:
-		if _pending_build_id != "":
-			var hovered_cell: Vector2i = IsoGrid.world_to_grid_smart(get_global_mouse_position())
-			var b_data: BuildingData = GameManager.building_catalog[_pending_build_id] as BuildingData
-			if b_data != null:
-				var cells: Array[Vector2i] = _get_footprint_cells(hovered_cell, b_data.footprint)
-				var can_place: bool = _can_place_building(b_data, hovered_cell)
-				_ground.set_build_preview(cells, can_place)
-				if can_place:
-					var preview_combos: Array[Dictionary] = SynergyManager.preview_synergies_at(_pending_build_id, hovered_cell, GameManager.placed_buildings)
-					if not preview_combos.is_empty():
-						var names: Array[String] = []
-						for c_dict in preview_combos:
-							names.append("【%s +%d%%】" % [str(c_dict["name"]), int(round(float(c_dict["bonus"]) * 100.0))])
-						_build_status_label.text = "建造「%s」· 触发 %s" % [b_data.display_name, " ".join(names)]
-					else:
-						_build_status_label.text = "正在建造「%s」— 点击已解锁空闲草地放置" % b_data.display_name
-		elif _edit_mode and _is_moving_building and _selected_edit_building != null and is_instance_valid(_selected_edit_building):
-			var hovered_cell: Vector2i = IsoGrid.world_to_grid_smart(get_global_mouse_position())
-			var b_data: BuildingData = _selected_edit_building.data
-			if b_data != null:
-				var cells: Array[Vector2i] = _get_footprint_cells(hovered_cell, b_data.footprint)
-				var can_move: bool = _can_move_building_to(_selected_edit_building, hovered_cell)
-				_ground.set_build_preview(cells, can_move)
-				if can_move:
-					var preview_combos: Array[Dictionary] = SynergyManager.preview_synergies_at(b_data.building_id, hovered_cell, GameManager.placed_buildings, _selected_edit_building.grid_origin)
-					if not preview_combos.is_empty():
-						var names: Array[String] = []
-						for c_dict in preview_combos:
-							names.append("【%s +%d%%】" % [str(c_dict["name"]), int(round(float(c_dict["bonus"]) * 100.0))])
-						_edit_info_label.text = "移动「%s」· 触发 %s" % [b_data.display_name, " ".join(names)]
-					else:
-						_edit_info_label.text = "移动「%s」：点击地图空位放置" % b_data.display_name
+	if not _pending_ledger.is_empty():
+		_show_pending_ledger()
+	if _income_delay > 0.0:
+		_income_delay -= delta
+		if _income_delay <= 0.0:
+			_flush_income()
 
 
 func _setup_astar() -> void:
@@ -297,10 +337,10 @@ func _setup_astar() -> void:
 			var is_fountain_core: bool = x >= 22 and x <= 23 and y >= 22 and y <= 23
 			var is_windmill_core: bool = x >= 22 and x <= 23 and y >= 9 and y <= 10
 			var is_shrine_core: bool = x >= 22 and x <= 23 and y >= 1 and y <= 2
-			if _ground.is_road(c) and not is_fountain_core and not is_windmill_core and not is_shrine_core:
+			var walkable: bool = _ground.is_road(c) and not is_fountain_core and not is_windmill_core and not is_shrine_core
+			_astar.set_point_solid(c, not walkable)
+			if walkable:
 				_road_list.append(c)
-			else:
-				_astar.set_point_solid(c, true)
 	# 实时同步给所有在街上漫步的动物，解锁新区域后小猫小狗立刻就能过桥爬石阶逛街！
 	for i in range(_animal_agents.size() - 1, -1, -1):
 		var ag: Node2D = _animal_agents[i]
@@ -327,11 +367,12 @@ func _spawn_ambient_props() -> void:
 		Vector2i(17, -3), Vector2i(28, -3),
 	]
 	for tc in tree_cells:
-		if not _occupied_cells.has(tc):
-			var tree: Node2D = PROP_SCRIPT.new()
-			var elev: float = TownMapLayout.get_elevation(tc) if _ground.is_inside_map(tc) else 0.0
-			tree.setup("prop_tree_bush", IsoGrid.grid_to_world_elev(tc, elev), 0.38, 16.0, 30.0, true)
-			_ysort_objects.add_child(tree)
+		var tree: Node2D = PROP_SCRIPT.new()
+		var elev: float = TownMapLayout.get_elevation(tc) if _ground.is_inside_map(tc) else 0.0
+		tree.setup("prop_tree_bush", IsoGrid.grid_to_world_elev(tc, elev), 0.38, 16.0, 30.0, true)
+		_ysort_objects.add_child(tree)
+		_ambient_props[tc] = tree
+		tree.visible = not _occupied_cells.has(tc)
 
 	# 3. 沿六大风貌街区与石阶广场均匀分布复古暖光路灯（自动带地形高程，间距舒适、夜景通透不拥挤）
 	var lamp_cells: Array[Vector2i] = [
@@ -345,11 +386,12 @@ func _spawn_ambient_props() -> void:
 		Vector2i(21, 4), Vector2i(24, 4), Vector2i(16, 4), Vector2i(29, 4),
 	]
 	for lc in lamp_cells:
-		if not _occupied_cells.has(lc):
-			var lamp: Node2D = PROP_SCRIPT.new()
-			var elev: float = TownMapLayout.get_elevation(lc)
-			lamp.setup("prop_street_lamp", IsoGrid.grid_to_world_elev(lc, elev), 0.30, 14.0, 18.0, true)
-			_ysort_objects.add_child(lamp)
+		var lamp: Node2D = PROP_SCRIPT.new()
+		var elev: float = TownMapLayout.get_elevation(lc)
+		lamp.setup("prop_street_lamp", IsoGrid.grid_to_world_elev(lc, elev), 0.30, 14.0, 18.0, true)
+		_ysort_objects.add_child(lamp)
+		_ambient_props[lc] = lamp
+		lamp.visible = not _occupied_cells.has(lc)
 
 	# 4. 广场、北坡观景台与滨海栈道暖木长椅与纸箱
 	var bench_cells: Array[Vector2i] = [
@@ -357,10 +399,18 @@ func _spawn_ambient_props() -> void:
 		Vector2i(20, 14), Vector2i(39, 21),
 	]
 	for bc in bench_cells:
-		if not _occupied_cells.has(bc):
-			var bench: Node2D = PROP_SCRIPT.new()
-			bench.setup("prop_cardboard_bench", IsoGrid.grid_to_world_elev(bc, TownMapLayout.get_elevation(bc)), 0.32, 16.0, 28.0, true)
-			_ysort_objects.add_child(bench)
+		var bench: Node2D = PROP_SCRIPT.new()
+		bench.setup("prop_cardboard_bench", IsoGrid.grid_to_world_elev(bc, TownMapLayout.get_elevation(bc)), 0.32, 16.0, 28.0, true)
+		_ysort_objects.add_child(bench)
+		_ambient_props[bc] = bench
+		bench.visible = not _occupied_cells.has(bc)
+
+
+func _sync_props() -> void:
+	for cell in _ambient_props:
+		_ambient_props[cell].visible = not _occupied_cells.has(cell)
+	if _atmosphere_overlay != null and _atmosphere_overlay.has_method("refresh_world_lights"):
+		_atmosphere_overlay.call("refresh_world_lights")
 
 
 func _sync_world_anchors() -> void:
@@ -432,9 +482,9 @@ func _refresh_signpost_affordability() -> void:
 
 
 func _ensure_unlocked_anchor_buildings() -> void:
-	# 解锁三阶汪汪公园与东港后，自动在东渔港 (31, 31) 落成固定海港补给船埠（若玩家尚未建）
+	# 早期可在平地建补给站。只有尚未建站的玩家在东港解锁时获得固定补给船埠。
 	if GameManager.unlocked_districts.has("dog_park"):
-		if not _building_nodes.has("producer_supply_dock") or (_building_nodes["producer_supply_dock"] as Array).is_empty():
+		if not _occupied_cells.has(Vector2i(31, 31)) and (_building_nodes.get("producer_supply_dock", []) as Array).is_empty():
 			if GameManager.building_catalog.has("producer_supply_dock"):
 				_place_building_internal("producer_supply_dock", Vector2i(31, 31), true, GameManager.get_shop_level("producer_supply_dock"))
 
@@ -447,9 +497,10 @@ func _style_toast_banner() -> void:
 	_toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 
-func _make_resource_pill(icon_path: String, bg_color: Color) -> Label:
+func _make_resource_pill(title: String, hint: String, icon_path: String, bg_color: Color) -> Label:
 	var pill := PanelContainer.new()
 	pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pill.tooltip_text = title + " · " + hint
 	pill.add_theme_stylebox_override("panel", StorybookUI.make_panel_box(bg_color, StorybookUI.COL_INK, 2, 15, 8.0, 4.0, 2))
 
 	var row := HBoxContainer.new()
@@ -457,55 +508,64 @@ func _make_resource_pill(icon_path: String, bg_color: Color) -> Label:
 	row.add_theme_constant_override("separation", 5)
 	pill.add_child(row)
 
-	var icon_tex := StorybookUI.load_icon(icon_path, 30)
+	var icon_tex := StorybookUI.load_icon(icon_path, 42)
 	if icon_tex != null:
 		var icon_rect := TextureRect.new()
 		icon_rect.texture = icon_tex
-		icon_rect.custom_minimum_size = Vector2(30, 30)
+		icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		icon_rect.custom_minimum_size = Vector2(42, 42)
 		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		row.add_child(icon_rect)
 
+	var values := VBoxContainer.new()
+	values.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	values.add_theme_constant_override("separation", 0)
+	row.add_child(values)
+	var caption := Label.new()
+	caption.text = title
+	caption.add_theme_font_size_override("font_size", 26)
+	caption.add_theme_color_override("font_color", StorybookUI.COL_INK)
+	values.add_child(caption)
 	var val_lbl := Label.new()
 	val_lbl.text = "0"
+	val_lbl.clip_text = true
+	val_lbl.custom_minimum_size.x = 96
+	values.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	val_lbl.add_theme_color_override("font_color", StorybookUI.COL_INK)
-	val_lbl.add_theme_font_size_override("font_size", 22)
+	val_lbl.add_theme_font_size_override("font_size", 32)
 	val_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(val_lbl)
+	values.add_child(val_lbl)
 
 	_top_hbox.add_child(pill)
 	return val_lbl
 
 
 func _setup_hud_buttons() -> void:
-	# 顶部栏：4 枚轻盈紧凑的图标资源胶囊 + 音乐开关（单行对齐不拥挤）
+	# 顶部一行容纳时间、四类资源、音乐和系统入口。
 	_resource_label.visible = false
-	_coin_val_label = _make_resource_pill("res://assets/textures/ui/icon_coin_fish.png", Color("#FFF1CF"))
-	_fish_val_label = _make_resource_pill("res://assets/textures/ui/icon_fresh_fish.png", Color("#E4F5FA"))
-	_fame_val_label = _make_resource_pill("res://assets/textures/ui/icon_fame_star.png", Color("#FDF0DC"))
-	_resident_val_label = _make_resource_pill("res://assets/textures/ui/icon_cat_paw.png", Color("#FCEAEF"))
+	_coin_val_label = _make_resource_pill("小鱼干", "建造、升级和扩建时使用", "res://assets/textures/ui/icon_coin_fish.png", Color("#FFF1CF"))
+	_fish_val_label = _make_resource_pill("鲜鱼", "从码头钓取，可用于料理", "res://assets/textures/ui/icon_fresh_fish.png", Color("#E4F5FA"))
+	_fame_val_label = _make_resource_pill("繁荣度", "提升繁荣度，解锁更多区域", "res://assets/textures/ui/icon_fame_star.png", Color("#FDF0DC"))
+	_resident_val_label = _make_resource_pill("居民", "在图鉴中查看居民和派驻情况", "res://assets/textures/ui/icon_cat_paw.png", Color("#FCEAEF"))
 
-	var audio_btn := Button.new()
-	audio_btn.custom_minimum_size = Vector2(106, 54)
-	audio_btn.add_theme_font_size_override("font_size", 20)
-	audio_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_sound_on.png", 28)
-	audio_btn.text = "开"
-	StorybookUI.style_cta_button(audio_btn, "gold", 15)
-	audio_btn.pressed.connect(func() -> void:
-		var enabled: bool = AudioManager.toggle_mute()
-		audio_btn.text = "开" if enabled else "关"
-		StorybookUI.style_cta_button(audio_btn, "gold" if enabled else "cream", 15)
-		if enabled:
-			AudioManager.play_sfx("ui_click")
-	)
-	_top_hbox.add_child(audio_btn)
+	_top_hbox.add_theme_constant_override("separation", 6)
+	_system_btn = Button.new()
+	_system_btn.name = "SystemMenu"
+	_system_btn.custom_minimum_size = Vector2(140, 125)
+	_system_btn.text = "菜单"
+	_system_btn.tooltip_text = "系统菜单"
+	_system_btn.add_theme_font_size_override("font_size", 30)
+	StorybookUI.style_cta_button(_system_btn, "cream", 15)
+	_system_btn.pressed.connect(_open_system_menu)
+	_top_hbox.add_child(_system_btn)
 
-	# 底部精简浮动 Dock（1 行 5 键：建造 / 仓库 / 图鉴 / 整理 / 狗区，紧凑易触控）
+	# 修桥后复用最后一个按钮进入区域扩建。
 	_dock_row.add_theme_constant_override("separation", 8)
 
 	_build_toggle_btn = Button.new()
 	_build_toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_build_toggle_btn.custom_minimum_size = Vector2(0, 68)
-	_build_toggle_btn.add_theme_font_size_override("font_size", 20)
+	_build_toggle_btn.custom_minimum_size = Vector2(0, 134)
+	_build_toggle_btn.add_theme_font_size_override("font_size", 30)
 	_build_toggle_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_hammer_build.png", 28)
 	_build_toggle_btn.text = "建造"
 	StorybookUI.style_cta_button(_build_toggle_btn, "coral", 17)
@@ -514,8 +574,8 @@ func _setup_hud_buttons() -> void:
 
 	var warehouse_btn := Button.new()
 	warehouse_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	warehouse_btn.custom_minimum_size = Vector2(0, 68)
-	warehouse_btn.add_theme_font_size_override("font_size", 20)
+	warehouse_btn.custom_minimum_size = Vector2(0, 134)
+	warehouse_btn.add_theme_font_size_override("font_size", 30)
 	warehouse_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_fresh_fish.png", 28)
 	warehouse_btn.text = "仓库"
 	StorybookUI.style_cta_button(warehouse_btn, "cream", 17)
@@ -524,8 +584,8 @@ func _setup_hud_buttons() -> void:
 
 	var roster_btn := Button.new()
 	roster_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	roster_btn.custom_minimum_size = Vector2(0, 68)
-	roster_btn.add_theme_font_size_override("font_size", 20)
+	roster_btn.custom_minimum_size = Vector2(0, 134)
+	roster_btn.add_theme_font_size_override("font_size", 30)
 	roster_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_cat_paw.png", 28)
 	roster_btn.text = "图鉴"
 	StorybookUI.style_cta_button(roster_btn, "gold", 17)
@@ -534,8 +594,8 @@ func _setup_hud_buttons() -> void:
 
 	_edit_toggle_btn = Button.new()
 	_edit_toggle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_edit_toggle_btn.custom_minimum_size = Vector2(0, 68)
-	_edit_toggle_btn.add_theme_font_size_override("font_size", 20)
+	_edit_toggle_btn.custom_minimum_size = Vector2(0, 134)
+	_edit_toggle_btn.add_theme_font_size_override("font_size", 30)
 	_edit_toggle_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_bell_serve.png", 28)
 	_edit_toggle_btn.text = "整理"
 	StorybookUI.style_cta_button(_edit_toggle_btn, "wood", 17)
@@ -544,8 +604,8 @@ func _setup_hud_buttons() -> void:
 
 	_bridge_hud_btn = Button.new()
 	_bridge_hud_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_bridge_hud_btn.custom_minimum_size = Vector2(0, 68)
-	_bridge_hud_btn.add_theme_font_size_override("font_size", 19)
+	_bridge_hud_btn.custom_minimum_size = Vector2(0, 134)
+	_bridge_hud_btn.add_theme_font_size_override("font_size", 30)
 	_bridge_hud_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_bridge_dog.png", 28)
 	_bridge_hud_btn.text = "狗区"
 	StorybookUI.style_cta_button(_bridge_hud_btn, "mint", 17)
@@ -562,8 +622,8 @@ func _setup_status_strip() -> void:
 	_status_strip.anchor_bottom = 0.0
 	_status_strip.offset_left = 20.0
 	_status_strip.offset_right = -20.0
-	_status_strip.offset_top = 104.0
-	_status_strip.offset_bottom = 160.0
+	_status_strip.offset_top = 166
+	_status_strip.offset_bottom = 278
 	_status_strip.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_status_strip.add_theme_constant_override("separation", 10)
 	_status_strip.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -572,7 +632,13 @@ func _setup_status_strip() -> void:
 	_time_weather_badge = TIME_BADGE_SCRIPT.new() as Button
 	_time_weather_badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_time_weather_badge.call("set_overlay_parent", _overlay_layer)
-	_status_strip.add_child(_time_weather_badge)
+	_top_hbox.add_child(_time_weather_badge)
+	_top_hbox.move_child(_time_weather_badge, 1)
+	_time_weather_badge.custom_minimum_size = Vector2(238, 124)
+	_time_weather_badge.add_theme_font_size_override("font_size", 23)
+	_time_weather_badge.ledger_opened.connect(func(_panel: Control) -> void:
+		_pending_ledger = {}
+	)
 
 	_goal_tracker_strip = GOAL_STRIP_SCRIPT.new() as PanelContainer
 	_goal_tracker_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -581,17 +647,19 @@ func _setup_status_strip() -> void:
 
 	_event_banner = EVENT_BANNER_SCRIPT.new() as PanelContainer
 	_event_banner.name = "EventBanner"
-	_event_banner.anchor_left = 0.0
-	_event_banner.anchor_right = 1.0
-	_event_banner.anchor_top = 0.0
-	_event_banner.anchor_bottom = 0.0
-	_event_banner.offset_left = 20.0
-	_event_banner.offset_right = -20.0
-	_event_banner.offset_top = 166.0
-	_event_banner.offset_bottom = 220.0
-	_event_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_event_banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_event_banner.connect("vip_focus_requested", _on_vip_focus_requested)
-	_hud.add_child(_event_banner)
+	_status_strip.add_child(_event_banner)
+	for strip in [_goal_tracker_strip, _event_banner]:
+		for caption: Label in strip.find_children("*", "Label", true, false):
+			if caption.clip_text:
+				caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				caption.max_lines_visible = 3
+				caption.size_flags_vertical = Control.SIZE_FILL
+				caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				caption.add_theme_font_size_override("font_size", 26)
+		for button in strip.find_children("*", "Button", true, false):
+			button.custom_minimum_size.y = 108
 
 
 func _setup_build_drawer() -> void:
@@ -604,8 +672,8 @@ func _setup_build_drawer() -> void:
 	_build_drawer.anchor_bottom = 1.0
 	_build_drawer.offset_left = 20.0
 	_build_drawer.offset_right = -20.0
-	_build_drawer.offset_top = -362.0
-	_build_drawer.offset_bottom = -126.0
+	_build_drawer.offset_top = -548
+	_build_drawer.offset_bottom = -190
 	_build_drawer.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_build_drawer.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_build_drawer.add_theme_stylebox_override("panel", StorybookUI.make_panel_box(Color("#FFF8EC", 0.98), StorybookUI.COL_INK, 3, 24, 16.0, 12.0, 6))
@@ -621,30 +689,30 @@ func _setup_build_drawer() -> void:
 
 	var title := Label.new()
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.text = "建造新店铺与景观"
+	title.text = "街区布置"
 	title.add_theme_color_override("font_color", StorybookUI.COL_INK)
-	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_font_size_override("font_size", 30)
 	header.add_child(title)
 
 	_expand_btn = Button.new()
-	_expand_btn.custom_minimum_size = Vector2(124, 40)
-	_expand_btn.add_theme_font_size_override("font_size", 18)
+	_expand_btn.custom_minimum_size = Vector2(124, 114)
+	_expand_btn.add_theme_font_size_override("font_size", 30)
 	_expand_btn.text = "扩建土地"
 	StorybookUI.style_cta_button(_expand_btn, "gold", 12)
 	_expand_btn.pressed.connect(_on_expand_town_pressed)
 	header.add_child(_expand_btn)
 
 	_capybara_btn = Button.new()
-	_capybara_btn.custom_minimum_size = Vector2(138, 40)
-	_capybara_btn.add_theme_font_size_override("font_size", 18)
+	_capybara_btn.custom_minimum_size = Vector2(138, 114)
+	_capybara_btn.add_theme_font_size_override("font_size", 30)
 	_capybara_btn.text = "水豚温泉街"
 	StorybookUI.style_cta_button(_capybara_btn, "mint", 12)
 	_capybara_btn.pressed.connect(_on_capybara_pack_pressed)
 	header.add_child(_capybara_btn)
 
 	var close_btn := Button.new()
-	close_btn.custom_minimum_size = Vector2(72, 40)
-	close_btn.add_theme_font_size_override("font_size", 18)
+	close_btn.custom_minimum_size = Vector2(110, 114)
+	close_btn.add_theme_font_size_override("font_size", 30)
 	close_btn.text = "收起"
 	StorybookUI.style_cta_button(close_btn, "cream", 12)
 	close_btn.pressed.connect(func() -> void:
@@ -656,6 +724,7 @@ func _setup_build_drawer() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	vbox.add_child(scroll)
 
@@ -663,7 +732,7 @@ func _setup_build_drawer() -> void:
 	_build_cards_row.add_theme_constant_override("separation", 12)
 	scroll.add_child(_build_cards_row)
 
-	for bid in ["housing_cat_house", "producer_garden", "producer_supply_dock", "shop_cat_meal", "shop_grooming", "shop_grilled_fish", "shop_massage", "shop_catnip_cafe", "decor_cat_tree"]:
+	for bid in ["decor_bench", "decor_flowers", "decor_lanterns", "decor_cat_tree", "housing_cat_house", "producer_garden", "producer_supply_dock", "shop_cat_meal", "shop_grooming", "shop_grilled_fish", "shop_massage", "shop_catnip_cafe"]:
 		var data: BuildingData = GameManager.building_catalog.get(bid) as BuildingData
 		if data != null:
 			_add_build_card(data, "res://assets/textures/buildings/%s.png" % bid)
@@ -672,25 +741,50 @@ func _setup_build_drawer() -> void:
 func _add_build_card(data: BuildingData, tex_path: String) -> Control:
 	var bid: String = data.building_id
 	var card_btn := Button.new()
-	card_btn.custom_minimum_size = Vector2(182, 152)
+	card_btn.custom_minimum_size = Vector2(226, 176)
 	card_btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	card_btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-	card_btn.add_theme_font_size_override("font_size", 19)
+	card_btn.add_theme_font_size_override("font_size", 25)
 	if tex_path != "":
 		card_btn.icon = StorybookUI.load_icon(tex_path, 74)
-	card_btn.text = "%s\n%d 小鱼干" % [data.display_name, data.build_cost]
+	_cards[bid] = card_btn
 	StorybookUI.style_cta_button(card_btn, "cream", 18)
-	card_btn.pressed.connect(func() -> void:
-		AudioManager.play_sfx("ui_click")
-		_exit_edit_mode(false)
-		_build_drawer.visible = false
-		_pending_build_id = bid
-		_build_status_label.text = "正在建造「%s」— 点击空闲草地放置" % data.display_name
-		_build_status_bar.visible = true
-		GameManager.show_toast("点击空闲草地放置「%s」" % data.display_name)
-	)
+	card_btn.pressed.connect(_start_build.bind(bid))
 	_build_cards_row.add_child(card_btn)
 	return card_btn
+
+
+func _build_available(data: BuildingData) -> bool:
+	if data == null:
+		return false
+	if not data.district_id.is_empty() and not GameManager.unlocked_districts.has(data.district_id):
+		return false
+	return not "req_level" in data or QuestManager.get_mayor_rank_level() >= int(data.get("req_level"))
+
+
+func _refresh_cards() -> void:
+	for bid in _cards:
+		var data := GameManager.building_catalog.get(bid) as BuildingData
+		var card: Button = _cards[bid]
+		card.visible = data != null
+		if data != null:
+			card.disabled = not _build_available(data)
+			card.text = "%s\n%d 小鱼干" % [data.display_name, GameManager.get_build_cost(bid)]
+
+
+func _start_build(bid: String) -> void:
+	var data := GameManager.building_catalog.get(bid) as BuildingData
+	if not _build_available(data) or not is_town_interactive():
+		return
+	AudioManager.play_sfx("ui_click")
+	_exit_edit_mode(false)
+	_cancel_build_mode()
+	_build_drawer.hide()
+	_pending_build_id = bid
+	_build_status_bar.show()
+	_placement_confirm.text = "确认建造"
+	_build_status_label.text = "%s · %d 小鱼干\n点选空地，拖动建筑调整位置" % [data.display_name, GameManager.get_build_cost(bid)]
+	_placement_confirm.disabled = true
 
 
 func _setup_build_status_bar() -> void:
@@ -702,8 +796,8 @@ func _setup_build_status_bar() -> void:
 	_build_status_bar.anchor_bottom = 1.0
 	_build_status_bar.offset_left = 20.0
 	_build_status_bar.offset_right = -20.0
-	_build_status_bar.offset_top = -202.0
-	_build_status_bar.offset_bottom = -126.0
+	_build_status_bar.offset_top = -336
+	_build_status_bar.offset_bottom = -190
 	_build_status_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_build_status_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_build_status_bar.add_theme_stylebox_override("panel", StorybookUI.make_panel_box(Color("#FFF5DE", 0.98), StorybookUI.COL_CORAL_DARK, 3, 18, 16.0, 10.0, 4))
@@ -716,18 +810,32 @@ func _setup_build_status_bar() -> void:
 	_build_status_label = Label.new()
 	_build_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_build_status_label.add_theme_color_override("font_color", StorybookUI.COL_INK)
-	_build_status_label.add_theme_font_size_override("font_size", 21)
+	_build_status_label.add_theme_font_size_override("font_size", 30)
 	_build_status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_build_status_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_build_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	row.add_child(_build_status_label)
 
+	_placement_confirm = Button.new()
+	_placement_confirm.name = "ConfirmPlacement"
+	_placement_confirm.custom_minimum_size = Vector2(168, 100)
+	_placement_confirm.text = "确认建造"
+	_placement_confirm.add_theme_font_size_override("font_size", 30)
+	StorybookUI.style_cta_button(_placement_confirm, "gold", 14)
+	_placement_confirm.pressed.connect(_confirm_placement)
+	row.add_child(_placement_confirm)
+
 	var cancel_btn := Button.new()
-	cancel_btn.custom_minimum_size = Vector2(132, 50)
-	cancel_btn.add_theme_font_size_override("font_size", 20)
-	cancel_btn.text = "取消建造"
+	cancel_btn.custom_minimum_size = Vector2(144, 100)
+	cancel_btn.add_theme_font_size_override("font_size", 30)
+	cancel_btn.text = "取消"
 	StorybookUI.style_cta_button(cancel_btn, "danger", 14)
 	cancel_btn.pressed.connect(func() -> void:
 		AudioManager.play_sfx("ui_click")
-		_cancel_build_mode()
+		if _is_moving_building:
+			_clear_edit_selection()
+		else:
+			_cancel_build_mode()
 	)
 	row.add_child(cancel_btn)
 
@@ -741,8 +849,8 @@ func _setup_edit_action_bar() -> void:
 	_edit_action_bar.anchor_bottom = 1.0
 	_edit_action_bar.offset_left = 20.0
 	_edit_action_bar.offset_right = -20.0
-	_edit_action_bar.offset_top = -246.0
-	_edit_action_bar.offset_bottom = -126.0
+	_edit_action_bar.offset_top = -310
+	_edit_action_bar.offset_bottom = -190
 	_edit_action_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_edit_action_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_edit_action_bar.add_theme_stylebox_override("panel", StorybookUI.make_panel_box(Color("#FFF8EC", 0.98), StorybookUI.COL_INK, 3, 20, 16.0, 10.0, 5))
@@ -755,7 +863,7 @@ func _setup_edit_action_bar() -> void:
 	_edit_info_label = Label.new()
 	_edit_info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_edit_info_label.add_theme_color_override("font_color", StorybookUI.COL_INK)
-	_edit_info_label.add_theme_font_size_override("font_size", 21)
+	_edit_info_label.add_theme_font_size_override("font_size", 30)
 	vbox.add_child(_edit_info_label)
 
 	var btn_row := HBoxContainer.new()
@@ -764,8 +872,8 @@ func _setup_edit_action_bar() -> void:
 
 	_edit_move_btn = Button.new()
 	_edit_move_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_edit_move_btn.custom_minimum_size = Vector2(0, 54)
-	_edit_move_btn.add_theme_font_size_override("font_size", 21)
+	_edit_move_btn.custom_minimum_size = Vector2(0, 124)
+	_edit_move_btn.add_theme_font_size_override("font_size", 30)
 	_edit_move_btn.text = "移动建筑"
 	StorybookUI.style_cta_button(_edit_move_btn, "mint", 15)
 	_edit_move_btn.pressed.connect(_on_move_selected_pressed)
@@ -773,8 +881,8 @@ func _setup_edit_action_bar() -> void:
 
 	_edit_demolish_btn = Button.new()
 	_edit_demolish_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_edit_demolish_btn.custom_minimum_size = Vector2(0, 54)
-	_edit_demolish_btn.add_theme_font_size_override("font_size", 21)
+	_edit_demolish_btn.custom_minimum_size = Vector2(0, 124)
+	_edit_demolish_btn.add_theme_font_size_override("font_size", 30)
 	_edit_demolish_btn.text = "拆除返还50%"
 	StorybookUI.style_cta_button(_edit_demolish_btn, "danger", 15)
 	_edit_demolish_btn.pressed.connect(_on_demolish_selected_pressed)
@@ -782,8 +890,8 @@ func _setup_edit_action_bar() -> void:
 
 	var edit_cancel_btn := Button.new()
 	edit_cancel_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	edit_cancel_btn.custom_minimum_size = Vector2(0, 54)
-	edit_cancel_btn.add_theme_font_size_override("font_size", 21)
+	edit_cancel_btn.custom_minimum_size = Vector2(0, 124)
+	edit_cancel_btn.add_theme_font_size_override("font_size", 30)
 	edit_cancel_btn.text = "取消"
 	StorybookUI.style_cta_button(edit_cancel_btn, "cream", 15)
 	edit_cancel_btn.pressed.connect(func() -> void:
@@ -795,6 +903,12 @@ func _setup_edit_action_bar() -> void:
 
 func _connect_signals() -> void:
 	_camera.world_tapped.connect(_on_world_tapped)
+	_camera.world_hovered.connect(_on_world_hovered)
+	_camera.placement_dragged.connect(_on_world_tapped)
+	_camera.placement_anchor = _placement_anchor
+	SynergyManager.synergies_updated.connect(_refresh_preview)
+	MiniGameBridge.launch_failed.connect(_on_launch_failed)
+	MiniGameBridge.shift_settled.connect(_on_shift_settled)
 	EconomyManager.resources_changed.connect(_refresh_resource_hud)
 	ResidentManager.resident_added.connect(_on_resident_added)
 	GameManager.toast_requested.connect(_show_toast)
@@ -819,6 +933,8 @@ func _on_build_drawer_toggle() -> void:
 	if _pending_build_id != "":
 		_cancel_build_mode()
 	_build_drawer.visible = not _build_drawer.visible
+	if _build_drawer.visible:
+		_refresh_cards()
 
 
 func _on_warehouse_button_pressed() -> void:
@@ -826,7 +942,7 @@ func _on_warehouse_button_pressed() -> void:
 	_build_drawer.visible = false
 	_cancel_build_mode()
 	_exit_edit_mode(false)
-	if _overlay_layer.get_child_count() > 0:
+	if not is_town_interactive():
 		return
 	var panel: Control = WAREHOUSE_SCRIPT.new() as Control
 	_overlay_layer.add_child(panel)
@@ -837,7 +953,7 @@ func _on_open_quest_board() -> void:
 	_build_drawer.visible = false
 	_cancel_build_mode()
 	_exit_edit_mode(false)
-	if _overlay_layer.get_child_count() > 0:
+	if not is_town_interactive():
 		return
 	var panel: Control = QUEST_BOARD_SCRIPT.new() as Control
 	_overlay_layer.add_child(panel)
@@ -858,37 +974,41 @@ func _open_roster_panel(allow_stack: bool = false) -> void:
 	_overlay_layer.add_child(panel)
 
 
-func _on_building_shortage_changed(building_id: String, shortage_text: String) -> void:
-	if not _building_nodes.has(building_id):
-		return
-	for b_node in _building_nodes[building_id]:
-		if is_instance_valid(b_node) and b_node.has_method("set_shortage_text"):
-			b_node.call("set_shortage_text", shortage_text)
+func _on_building_shortage_changed(instance_id: String, shortage_text: String) -> void:
+	var b_node: Node2D = _instances.get(instance_id)
+	if is_instance_valid(b_node):
+		b_node.set_shortage_text(shortage_text)
 
 
 func _sync_all_shortage_badges() -> void:
-	for bid_key in _building_nodes.keys():
-		var bid: String = str(bid_key)
-		var txt: String = GameManager.get_building_shortage_text(bid)
-		_on_building_shortage_changed(bid, txt)
+	for iid in _instances:
+		_on_building_shortage_changed(iid, GameManager.get_building_shortage_text(iid))
+		_on_fever_updated(iid, float(GameManager.fever_timers.get(iid, 0.0)))
 
 
 func _on_day_ended(summary: Dictionary) -> void:
 	if QuestManager != null and TimeWeatherManager != null:
 		QuestManager.refresh_daily_orders_for_day(TimeWeatherManager.day_number)
-	SaveManager.save_game()
-	if MiniGameBridge.is_in_minigame:
+	_save_progress()
+	_pending_ledger = summary.duplicate(true)
+	_show_pending_ledger()
+
+
+func _show_pending_ledger() -> void:
+	if not is_town_idle() or _pending_ledger.is_empty():
 		return
-	if _overlay_layer != null and _overlay_layer.get_child_count() == 0:
-		var panel: Control = LEDGER_PANEL_SCRIPT.new() as Control
-		panel.call("setup", summary)
-		_overlay_layer.add_child(panel)
+	var panel: Control = LEDGER_PANEL_SCRIPT.new()
+	panel.setup(_pending_ledger)
+	_pending_ledger = {}
+	_overlay_layer.add_child(panel)
 
 
 func _on_mayor_rank_changed(new_level: int, title: String) -> void:
 	AudioManager.play_sfx("stage_sparkle", -1.0, 0.03)
 	GameManager.show_toast("恭喜晋升镇长 Lv.%d「%s」！" % [new_level, title])
 	_refresh_signpost_affordability()
+	_refresh_cards()
+	_refresh_preview()
 
 
 func _on_expand_town_pressed() -> void:
@@ -896,7 +1016,7 @@ func _on_expand_town_pressed() -> void:
 	_build_drawer.visible = false
 	_cancel_build_mode()
 	_exit_edit_mode(false)
-	if _overlay_layer.get_child_count() > 0:
+	if not is_town_interactive():
 		return
 	var popup: Control = EXPAND_POPUP_SCRIPT.new() as Control
 	var mayor_lv: int = QuestManager.get_mayor_rank_level() if QuestManager != null else 1
@@ -905,44 +1025,46 @@ func _on_expand_town_pressed() -> void:
 	_overlay_layer.add_child(popup)
 
 
-func _on_district_unlock_requested(district_id: String, cost: int, req_level: int) -> void:
-	if district_id.is_empty() or GameManager.unlocked_districts.has(district_id):
+# 所有入口只信任目录里的实时条件，不信任按钮显示的旧价格或调用者传入的等级。
+func _on_district_unlock_requested(district_id: String, _cost: int = 0, _req_level: int = 0) -> void:
+	var rule := TownMapLayout.get_stage_def(district_id)
+	if _transaction_busy or rule.is_empty() or GameManager.unlocked_districts.has(district_id):
 		return
-	var mayor_lv: int = QuestManager.get_mayor_rank_level() if QuestManager != null else 1
-	if mayor_lv < req_level:
-		AudioManager.play_sfx("cat_grumpy", -3.0, 0.05)
-		GameManager.show_toast("需要镇长等级达到 Lv.%d 才可解锁该区域~" % req_level)
+	var cost := int(rule["cost"])
+	var req_level := int(rule["req_level"])
+	if QuestManager.get_mayor_rank_level() < req_level:
+		GameManager.show_toast("镇长达到 Lv.%d 后可解锁此区域" % req_level)
 		return
-
-	var unlocked_ok: bool = false
-	if district_id == "dog_park":
-		unlocked_ok = PackLoader.unlock_dog_park()
-	elif district_id == "capybara_onsen":
-		unlocked_ok = PackLoader.unlock_capybara_onsen()
-	else:
-		if cost > 0 and not EconomyManager.spend_coins(cost):
-			unlocked_ok = false
-		else:
-			GameManager.unlocked_districts.append(district_id)
-			EconomyManager.add_fame(40)
-			unlocked_ok = true
-
+	if EconomyManager.coins < cost:
+		GameManager.show_toast("解锁还差 %d 小鱼干" % (cost - EconomyManager.coins))
+		return
+	_transaction_busy = true
+	var unlocked_ok := false
+	var has_pack := PackLoader.get_all_district_ids().has(district_id)
+	if has_pack or district_id in ["dog_park", "capybara_onsen"]:
+		# 扩展包负责扣款、居民和授权，同步信号在下方统一刷新。
+		if has_pack and PackLoader.get_district_unlock_cost(district_id) == cost:
+			unlocked_ok = PackLoader.unlock_district(district_id)
+	elif EconomyManager.spend_coins(cost):
+		GameManager.unlocked_districts.append(district_id)
+		EconomyManager.add_fame(40)
+		unlocked_ok = true
+	if unlocked_ok:
+		_on_world_districts_changed(district_id)
+	_transaction_busy = false
+	_refresh_preview()
 	if not unlocked_ok:
-		AudioManager.play_sfx("cat_grumpy", -3.0, 0.05)
-		GameManager.show_toast("小鱼干不足（解锁需要 %d 小鱼干）~" % cost)
+		GameManager.show_toast("未能开通区域，请检查扩展包后重试")
 		return
-
-	_on_world_districts_changed(district_id)
 	AudioManager.play_sfx("stage_sparkle", -1.0, 0.03)
 	AudioManager.play_sfx("build_place", -1.0, 0.04)
-	SaveManager.save_game()
+	_save_progress()
 
-	var st_def: Dictionary = TownMapLayout.get_stage_def(district_id)
-	var st_title: String = str(st_def.get("title", district_id))
+	var st_title: String = str(rule.get("title", district_id))
 	GameManager.show_toast("云雾散开！成功解锁「%s」新区域与专属地标锚点~" % st_title)
 
 	# 镜头温柔平移至新解锁区域入口庆祝
-	var focus_cell: Vector2i = st_def.get("signpost_cell", Vector2i(22, 22)) as Vector2i
+	var focus_cell: Vector2i = rule.get("signpost_cell", Vector2i(22, 22)) as Vector2i
 	var focus_pos: Vector2 = IsoGrid.grid_to_world_elev(focus_cell, TownMapLayout.get_elevation(focus_cell))
 	var tw := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_camera, "position", focus_pos, 0.45)
@@ -959,16 +1081,17 @@ func _on_world_districts_changed(_district_id: String = "") -> void:
 		_atmosphere_overlay.call("refresh_world_lights")
 	_update_bridge_visual()
 	_refresh_pack_hud_controls()
+	_refresh_preview()
 
 
 func _on_capybara_pack_pressed() -> void:
-	AudioManager.play_sfx("ui_click")
-	_build_drawer.visible = false
-	if PackLoader.is_district_unlocked("capybara_onsen"):
-		GameManager.show_toast("卡皮巴拉温泉街已开通！在「建造」抽屉里即可建造「暖汤柚子温泉屋」~")
+	if not is_town_interactive() or PackLoader.is_district_unlocked("capybara_onsen"):
 		return
-	var st_def: Dictionary = TownMapLayout.get_stage_def("capybara_onsen")
-	_on_district_unlock_requested("capybara_onsen", int(st_def.get("cost", 500)), int(st_def.get("req_level", 5)))
+	AudioManager.play_sfx("ui_click")
+	_build_drawer.hide()
+	var rule := TownMapLayout.get_stage_def("capybara_onsen")
+	_overlay_layer.confirm("开通%s" % rule.title, "需要镇长 Lv.%d 和 %d 小鱼干。%s" % [rule.req_level, rule.cost, rule.summary],
+		"确认开通", _on_district_unlock_requested.bind("capybara_onsen"))
 
 
 func _on_town_event_started(ev: Dictionary) -> void:
@@ -1015,6 +1138,8 @@ func _clear_vip_visitor() -> void:
 
 
 func _on_vip_focus_requested(shop_id: String) -> void:
+	if not is_town_idle():
+		return
 	if not _building_nodes.has(shop_id):
 		return
 	var nodes: Array = _building_nodes[shop_id] as Array
@@ -1068,6 +1193,10 @@ func _select_building_for_edit(b_node: Node2D) -> void:
 	_edit_move_btn.text = "移动建筑"
 	_edit_demolish_btn.text = "拆除 (+%d)" % refund if refund > 0 else "拆除"
 	_edit_action_bar.visible = true
+	_edit_move_btn.disabled = _is_fixed(b_node)
+	_edit_demolish_btn.disabled = not _may_demolish(b_node)
+	if _edit_move_btn.disabled:
+		_edit_info_label.text += " · 固定地标"
 	_ground.set_build_preview(b_node.get_occupied_cells(), true)
 
 
@@ -1076,76 +1205,76 @@ func _clear_edit_selection() -> void:
 		_selected_edit_building.modulate = Color.WHITE
 	_selected_edit_building = null
 	_is_moving_building = false
+	_cancel_build_mode()
 	if _edit_action_bar != null:
 		_edit_action_bar.visible = false
 	_ground.clear_build_preview()
 
 
+func _is_fixed(node: Node2D) -> bool:
+	return node.data.building_id == "producer_pier" or (node.data.building_id == "producer_supply_dock" and node.grid_origin == Vector2i(31, 31))
+
+
+func _may_demolish(node: Node2D) -> bool:
+	if not is_instance_valid(node) or _is_fixed(node):
+		return false
+	var bid: String = node.data.building_id
+	return not (bid in CORE_BUILDING_IDS and _building_nodes[bid].size() <= 1)
+
+
 func _on_move_selected_pressed() -> void:
-	if _selected_edit_building == null or not is_instance_valid(_selected_edit_building):
+	if not is_instance_valid(_selected_edit_building) or _is_fixed(_selected_edit_building):
 		return
 	AudioManager.play_sfx("ui_click")
 	_is_moving_building = true
-	var b_data: BuildingData = _selected_edit_building.data
-	_edit_info_label.text = "移动「%s」：点击地图空位放置" % b_data.display_name
-	_edit_move_btn.text = "点空位确认"
-	GameManager.show_toast("请点击地图空位放置「%s」" % b_data.display_name)
+	_selected_edit_building.modulate = Color(1, 1, 1, 0.28)
+	_edit_action_bar.hide()
+	_build_status_bar.show()
+	_preview_pinned = true
+	_update_preview(_selected_edit_building.grid_origin)
 
 
 func _on_demolish_selected_pressed() -> void:
-	if _selected_edit_building == null or not is_instance_valid(_selected_edit_building):
+	if not _may_demolish(_selected_edit_building) or _is_moving_building or not is_town_interactive():
 		return
-	var b_node: Node2D = _selected_edit_building
+	var data: BuildingData = _selected_edit_building.data
+	var refund := floori(data.build_cost * 0.5)
+	_overlay_layer.confirm("拆除「%s」？" % data.display_name,
+		"返还 %d 小鱼干（基础造价的 50%%）。驻店员工将离岗，建筑等级不会保留。此操作无法撤回。" % refund,
+		"确认拆除", _demolish.bind(_selected_edit_building, refund), true)
+
+
+func _demolish(b_node: Node2D, refund: int) -> void:
+	if not _may_demolish(b_node) or b_node != _selected_edit_building or _transaction_busy:
+		return
 	var b_data: BuildingData = b_node.data
-	var bid: String = b_data.building_id
-	var nodes_for_id: Array = _building_nodes.get(bid, []) as Array
-
-	if (bid in CORE_BUILDING_IDS) and nodes_for_id.size() <= 1:
-		AudioManager.play_sfx("cat_grumpy", -3.0, 0.05)
-		GameManager.show_toast("「%s」是小镇唯一核心建筑，不可拆除（可以先移动位置哦~）" % b_data.display_name)
+	var bid := b_data.building_id
+	_transaction_busy = true
+	if not GameManager.remove_building(bid, b_node.grid_origin):
+		_transaction_busy = false
+		GameManager.show_toast("建筑状态已改变，请重新选择")
 		return
-
-	var refund: int = int(floor(float(b_data.build_cost) * 0.5))
 	for c in b_node.get_occupied_cells():
-		if _occupied_cells.get(c) == b_node:
-			_occupied_cells.erase(c)
-
-	nodes_for_id.erase(b_node)
-	GameManager.remove_building(bid, b_node.grid_origin)
-	if nodes_for_id.is_empty():
-		ResidentManager.unassign_staff(bid)
-
+		_occupied_cells.erase(c)
+	_building_nodes[bid].erase(b_node)
+	_instances.erase(b_node.instance_id)
 	_clear_edit_selection()
+	_puff(b_node.position)
+	b_node.hide()
 	b_node.queue_free()
-
+	_sync_props()
 	if refund > 0:
-		EconomyManager.add_coins(refund)
+		EconomyManager.add_coins(refund, "refund")
+	_transaction_busy = false
 	AudioManager.play_sfx("coin_earn", -1.5, 0.05)
-	SaveManager.save_game()
-	GameManager.show_toast("已拆除「%s」，返还 +%d 小鱼干！" % [b_data.display_name, refund])
+	_save_progress()
+	GameManager.show_toast("已拆除「%s」，返还 %d 小鱼干" % [b_data.display_name, refund])
 
 
 func _can_move_building_to(b_node: Node2D, origin_cell: Vector2i) -> bool:
-	var b_data: BuildingData = b_node.data
-	if b_data.building_id == "producer_pier" or b_data.building_id == "producer_supply_dock":
+	if _is_fixed(b_node) or origin_cell == b_node.grid_origin:
 		return false
-	var cells: Array[Vector2i] = _get_footprint_cells(origin_cell, b_data.footprint)
-	var base_elev: float = TownMapLayout.get_elevation(origin_cell)
-	for c in cells:
-		if not _ground.is_inside_map(c):
-			return false
-		if not TownMapLayout.is_cell_unlocked(c, GameManager.unlocked_districts):
-			return false
-		if absf(TownMapLayout.get_elevation(c) - base_elev) > 0.01:
-			return false
-		if not TownMapLayout.is_anchor_cell(c, b_data.building_id).is_empty():
-			return false
-		var info: Dictionary = TownMapLayout.get_cell_info(c)
-		if not bool(info.get("buildable", false)):
-			return false
-		if _occupied_cells.has(c) and _occupied_cells[c] != b_node:
-			return false
-	return true
+	return _can_place_building(b_node.data, origin_cell, b_node)
 
 
 func _try_commit_building_move(new_origin: Vector2i) -> void:
@@ -1161,6 +1290,9 @@ func _try_commit_building_move(new_origin: Vector2i) -> void:
 		return
 
 	var old_origin: Vector2i = b_node.grid_origin
+	if not GameManager.move_building(b_data.building_id, old_origin, new_origin):
+		GameManager.show_toast("移动未完成，请重新选择")
+		return
 	for c in b_node.get_occupied_cells():
 		if _occupied_cells.get(c) == b_node:
 			_occupied_cells.erase(c)
@@ -1169,48 +1301,136 @@ func _try_commit_building_move(new_origin: Vector2i) -> void:
 	for c in b_node.get_occupied_cells():
 		_occupied_cells[c] = b_node
 
-	GameManager.move_building(b_data.building_id, old_origin, new_origin)
+	_sync_props()
+	_puff(b_node.position)
 	b_node.play_tap_bounce()
 	AudioManager.play_sfx("build_place", -1.0, 0.03)
-	SaveManager.save_game()
+	_save_progress()
 	_clear_edit_selection()
+	placement_confirmed.emit(b_node.instance_id, new_origin)
 	GameManager.show_toast("已将「%s」移动到新位置！" % b_data.display_name)
 
 
+func _placement_anchor(point: Vector2) -> Variant:
+	if _build_status_bar.visible and _ground.preview_contains(point):
+		return IsoGrid.grid_to_world_elev(_preview_cell, TownMapLayout.get_elevation(_preview_cell))
+	return null
+
+
+func _on_world_hovered(point: Vector2) -> void:
+	if _build_status_bar.visible and not _preview_pinned and is_town_interactive():
+		_update_preview(IsoGrid.world_to_grid_smart(point))
+
+
+func _refresh_preview() -> void:
+	if not _transaction_busy and _build_status_bar != null and _build_status_bar.visible and not _preview_key.is_empty():
+		_preview_key.clear()
+		_update_preview(_preview_cell)
+
+
+func _update_preview(cell: Vector2i) -> void:
+	var moving := _is_moving_building and is_instance_valid(_selected_edit_building)
+	var data: BuildingData = _selected_edit_building.data if moving else GameManager.building_catalog.get(_pending_build_id)
+	if data == null:
+		return
+	var cost := 0 if moving else GameManager.get_build_cost(data.building_id)
+	var key := [cell, data.building_id, data.footprint, moving, _preview_pinned, cost, EconomyManager.coins >= cost]
+	if key == _preview_key:
+		return
+	_preview_key = key
+	_quoted_cost = cost
+	_preview_cell = cell
+	var valid := _can_move_building_to(_selected_edit_building, cell) if moving else _can_place_building(data, cell)
+	var hint := "需选择已开放的平整空地"
+	if moving and cell == _selected_edit_building.grid_origin:
+		hint = "拖动建筑或点选新位置"
+	elif not moving and not _build_available(data):
+		valid = false
+		hint = "尚未解锁此建筑"
+	elif cost < 0 or EconomyManager.coins < cost:
+		valid = false
+		hint = "小鱼干不足"
+	elif valid:
+		var combos: Array[Dictionary]
+		if moving:
+			combos = SynergyManager.preview_synergies_at(data.building_id, cell, GameManager.placed_buildings, _selected_edit_building.grid_origin)
+		else:
+			combos = SynergyManager.preview_synergies_at(data.building_id, cell, GameManager.placed_buildings)
+		var names: Array[String] = []
+		for combo in combos:
+			names.append("%s +%d%%" % [combo.name, roundi(float(combo.bonus) * 100)])
+		hint = " · ".join(names) if not names.is_empty() else "可放置 · 无额外商圈加成"
+		if not _preview_pinned:
+			hint = "点击选定 · " + hint
+	_ground.set_build_preview(_get_footprint_cells(cell, data.footprint), valid, data)
+	_build_status_label.text = "%s · %s\n%s" % [data.display_name, "移动" if moving else "%d 小鱼干" % cost, hint]
+	_placement_confirm.text = "确认移动" if moving else "确认建造"
+	_placement_confirm.disabled = not valid or not _preview_pinned
+
+
+func _confirm_placement() -> void:
+	if not is_town_interactive() or not _preview_pinned or _camera.has_active_gesture():
+		return
+	if _is_moving_building:
+		_try_commit_building_move(_preview_cell)
+		return
+	var bid := _pending_build_id
+	var data := GameManager.building_catalog.get(bid) as BuildingData
+	if not _build_available(data) or not _can_place_building(data, _preview_cell):
+		_refresh_preview()
+		return
+	var cost := GameManager.get_build_cost(bid)
+	if cost < 0 or _preview_key.is_empty() or cost != _quoted_cost:
+		_refresh_preview()
+		GameManager.show_toast("价格已变更，请重新确认")
+		return
+	_transaction_busy = true
+	if not EconomyManager.spend_coins(cost):
+		_transaction_busy = false
+		_refresh_preview()
+		GameManager.show_toast("小鱼干不足，请先经营店铺")
+		return
+	var cell := _preview_cell
+	_cancel_build_mode()
+	_place_building_internal(bid, cell, false)
+	GameManager.reward_first_build(bid)
+	_transaction_busy = false
+	_sync_props()
+	AudioManager.play_sfx("build_place", -1.0, 0.03)
+	_save_progress()
+	GameManager.show_toast("建成了「%s」！" % data.display_name)
+	placement_confirmed.emit(_occupied_cells[cell].instance_id, cell)
+
+
+func _building_at(point: Vector2) -> Node2D:
+	var front: Node2D = null
+	for node: Node2D in _instances.values():
+		if not node.is_visible_in_tree() or node.is_queued_for_deletion():
+			continue
+		if front != null and (node.position.y < front.position.y or (node.position.y == front.position.y and node.get_index() < front.get_index())):
+			continue
+		if node.hit_test(point):
+			front = node
+	return front
+
+
 func _on_world_tapped(world_pos: Vector2) -> void:
-	if _overlay_layer != null and _overlay_layer.get_child_count() > 0:
+	if not is_town_interactive():
 		return
-	if _bridge_popup != null and _bridge_popup.visible:
+	if _build_drawer.visible:
+		_build_drawer.hide()
 		return
-	if _build_drawer != null and _build_drawer.visible:
-		_build_drawer.visible = false
-		return
-
 	var cell: Vector2i = IsoGrid.world_to_grid_smart(world_pos)
-	if _pending_build_id != "":
-		var b_data: BuildingData = GameManager.building_catalog[_pending_build_id] as BuildingData
-		if not _can_place_building(b_data, cell):
-			GameManager.show_toast("这里不能建造（需放在已解锁的平整空闲草地上）")
-			return
-		if not EconomyManager.spend_coins(b_data.build_cost):
-			GameManager.show_toast("小鱼干不足！点进已有店铺赚一点吧~")
-			return
-		_place_building_internal(_pending_build_id, cell, false, GameManager.get_shop_level(_pending_build_id))
-		AudioManager.play_sfx("build_place", -1.0, 0.03)
-		EconomyManager.add_fame(15)
-		SaveManager.save_game()
-		GameManager.show_toast("建成了「%s」！" % b_data.display_name)
-		_cancel_build_mode()
+	if _pending_build_id != "" or _is_moving_building:
+		_preview_pinned = true
+		_update_preview(cell)
 		return
-
+	var hit := _building_at(world_pos)
 	if _edit_mode:
-		if _is_moving_building and _selected_edit_building != null and is_instance_valid(_selected_edit_building):
-			_try_commit_building_move(cell)
-			return
-		if _occupied_cells.has(cell):
-			var b_node: Node2D = _occupied_cells[cell] as Node2D
-			if b_node != null:
-				_select_building_for_edit(b_node)
+		if hit == null:
+			hit = _occupied_cells.get(cell)
+		if hit != null:
+			_select_building_for_edit(hit)
 		else:
 			_clear_edit_selection()
 		return
@@ -1221,11 +1441,8 @@ func _on_world_tapped(world_pos: Vector2) -> void:
 			sp_node.call("play_tap_bounce")
 			AudioManager.play_sfx("ui_click")
 			var dist_id: String = str(sp_node.get("district_id"))
-			var req_lv: int = int(sp_node.get("req_level"))
-			var cost: int = int(sp_node.get("unlock_cost"))
-			var mayor_lv: int = QuestManager.get_mayor_rank_level() if QuestManager != null else 1
-			if mayor_lv >= req_lv and EconomyManager.coins >= cost:
-				_on_district_unlock_requested(dist_id, cost, req_lv)
+			if dist_id == "dog_park":
+				_on_east_bridge_tapped()
 			else:
 				_on_expand_town_pressed()
 			return
@@ -1244,11 +1461,21 @@ func _on_world_tapped(world_pos: Vector2) -> void:
 		_interact_with_stray_cat(tapped_stray)
 		return
 
-	if _occupied_cells.has(cell):
-		var b_node: Node2D = _occupied_cells[cell] as Node2D
-		if b_node != null:
-			b_node.play_tap_bounce()
-			_interact_with_building(b_node)
+	var animal: Node2D = null
+	for candidate in _animal_agents:
+		if not is_instance_valid(candidate) or not candidate.is_point_inside(world_pos):
+			continue
+		if hit != null and hit.position.y > candidate.position.y:
+			continue
+		if animal == null or candidate.position.y > animal.position.y:
+			animal = candidate
+	if animal != null and animal.resident != null:
+		_journey.show_resident(animal)
+		return
+
+	if hit != null:
+		hit.play_tap_bounce()
+		_interact_with_building(hit)
 		return
 
 	if cell.x >= 34 and cell.x <= 36 and cell.y >= 21 and cell.y <= 23:
@@ -1281,11 +1508,14 @@ func _interact_with_stray_cat(stray: Node2D) -> void:
 	var ctx := MiniGameContext.new()
 	ctx.building_id = "shop_grooming"
 	ctx.building_name = grooming_data.display_name if grooming_data != null else "蓬松洗护屋"
-	ctx.building_level = GameManager.get_shop_level("shop_grooming")
+	var salons: Array = _building_nodes.get(ctx.building_id, [])
+	if not salons.is_empty():
+		ctx.instance_id = salons.front().instance_id
+	ctx.building_level = GameManager.get_shop_level(ctx.instance_id)
 	ctx.available_fish = EconomyManager.fish
 	ctx.trigger_reason = "stray_rescue"
 	ctx.target_species_id = sp.species_id if sp != null else ""
-	var assigned: SpeciesData = ResidentManager.get_assigned_species("shop_grooming")
+	var assigned: SpeciesData = ResidentManager.get_assigned_species(ctx.instance_id)
 	if assigned != null:
 		ctx.assigned_staff_ids = [assigned.species_id]
 	MiniGameBridge.launch_minigame(ctx)
@@ -1326,6 +1556,9 @@ func _prune_invalid_strays() -> void:
 
 
 func _on_minigame_completed(result: MiniGameResult) -> void:
+	_active_game = null
+	_on_overlay_changed(_overlay_layer.get_child_count() > 0)
+	_fade_transition()
 	if result == null:
 		return
 	if result.building_id == "shop_grooming":
@@ -1362,17 +1595,20 @@ func _check_and_show_offline_earnings(prev_saved_unix: int) -> void:
 	if earned_coins <= 0 and earned_fish <= 0:
 		return
 	if earned_coins > 0:
-		EconomyManager.add_coins(earned_coins)
+		EconomyManager.add_coins(earned_coins, "offline")
 	if earned_fish > 0:
-		EconomyManager.add_fish(earned_fish)
+		earned_fish = EconomyManager.add_fish(earned_fish)
 
+	var overflow := maxi(0, int(calc.get("fish", 0)) - earned_fish)
+	TimeWeatherManager.record_daily_income("", earned_coins, earned_fish)
+	SaveManager.story["offline"] = {"coins": earned_coins, "fish": earned_fish, "overflow": overflow, "day": TimeWeatherManager.day_number}
 	var popup: Control = OFFLINE_POPUP_SCRIPT.new()
-	popup.setup(elapsed_sec, earned_coins, earned_fish, was_capped)
+	popup.setup(elapsed_sec, earned_coins, earned_fish, was_capped, overflow)
 	_overlay_layer.add_child(popup)
 
 
 func _interact_with_building(b_node: Node2D) -> void:
-	if b_node == null or not is_instance_valid(b_node):
+	if not is_town_interactive() or not is_instance_valid(b_node):
 		return
 	AudioManager.play_sfx("ui_click")
 	var inspector: Control = INSPECTOR_SCRIPT.new() as Control
@@ -1384,6 +1620,7 @@ func _interact_with_building(b_node: Node2D) -> void:
 	)
 	inspector.connect("open_recipe_book_requested", _open_recipe_book_panel)
 	_overlay_layer.add_child(inspector)
+	building_inspected.emit(b_node.instance_id)
 
 
 func _open_recipe_book_panel(shop_id: String = "shop_cat_meal") -> void:
@@ -1400,10 +1637,11 @@ func _launch_building_minigame(b_node: Node2D) -> void:
 		return
 	var ctx := MiniGameContext.new()
 	ctx.building_id = b_data.building_id
+	ctx.instance_id = b_node.instance_id
 	ctx.building_name = b_data.display_name
 	ctx.building_level = b_node.level
 	ctx.available_fish = EconomyManager.fish
-	var assigned: SpeciesData = ResidentManager.get_assigned_species(b_data.building_id)
+	var assigned: SpeciesData = ResidentManager.get_assigned_species(ctx.instance_id)
 	if assigned != null:
 		ctx.assigned_staff_ids = [assigned.species_id]
 	MiniGameBridge.launch_minigame(ctx)
@@ -1415,27 +1653,72 @@ func _on_inspector_harvest_requested(b_node: Node2D) -> void:
 	var b_data: BuildingData = b_node.data
 	if b_data == null:
 		return
-	var res: Dictionary = GameManager.harvest_producer(b_data.building_id)
+	var res: Dictionary = GameManager.harvest_producer(b_node.instance_id)
 	if bool(res.get("ok", false)):
 		b_node.play_tap_bounce()
 		AudioManager.play_sfx("coin_earn", -1.0, 0.04)
-		SaveManager.save_game()
+		_save_progress()
 	else:
 		AudioManager.play_sfx("cat_grumpy", -3.0, 0.05)
 	GameManager.show_toast(str(res.get("message", "")))
 
 
 func _on_minigame_requested(ctx: MiniGameContext) -> void:
-	var b_data: BuildingData = GameManager.building_catalog.get(ctx.building_id) as BuildingData
-	if b_data == null or b_data.minigame_scene_path == "":
+	var data := GameManager.building_catalog.get(ctx.building_id) as BuildingData
+	if data == null or data.minigame_scene_path.is_empty() or not ResourceLoader.exists(data.minigame_scene_path):
+		MiniGameBridge.abort_launch()
 		return
-	var packed := load(b_data.minigame_scene_path) as PackedScene
-	if packed == null:
+	var packed := load(data.minigame_scene_path) as PackedScene
+	var game := packed.instantiate() if packed != null and packed.can_instantiate() else null
+	if game == null or not game.has_method("start_with_context"):
+		if game != null:
+			game.free()
+		MiniGameBridge.abort_launch()
 		return
-	var inst: Node = packed.instantiate()
-	_minigame_layer.add_child(inst)
-	if inst.has_method("start_with_context"):
-		inst.call("start_with_context", ctx)
+	_active_game = game
+	_on_overlay_changed(true)
+	_minigame_layer.add_child(game)
+	game.tree_exited.connect(_on_game_exited.bind(ctx.shift_id), CONNECT_ONE_SHOT)
+	game.call("start_with_context", ctx)
+	_fade_transition()
+
+
+func _on_game_exited(shift_id: int) -> void:
+	if not is_inside_tree():
+		return
+	if MiniGameBridge.current != null and MiniGameBridge.current.shift_id == shift_id:
+		MiniGameBridge.abort_launch()
+
+
+func _on_launch_failed(_reason: String) -> void:
+	_active_rescue_stray = null
+	if is_instance_valid(_active_game) and _active_game.is_inside_tree():
+		_active_game.queue_free()
+	_active_game = null
+	_on_overlay_changed(_overlay_layer.get_child_count() > 0)
+
+
+func _on_shift_settled(_result: MiniGameResult, saved: bool) -> void:
+	if not saved:
+		_show_save_failure.call_deferred()
+
+
+func _fade_transition() -> void:
+	if _transition == null:
+		var layer := CanvasLayer.new()
+		layer.layer = 11
+		add_child(layer)
+		_transition = ColorRect.new()
+		_transition.color = Color("#FFF2DC")
+		_transition.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_transition.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		layer.add_child(_transition)
+	if _transition_tween != null:
+		_transition_tween.kill()
+	_transition.modulate.a = 0.0
+	_transition_tween = create_tween().set_trans(Tween.TRANS_SINE)
+	_transition_tween.tween_property(_transition, "modulate:a", 0.75, 0.09)
+	_transition_tween.tween_property(_transition, "modulate:a", 0.0, 0.20)
 
 
 func _ensure_starter_spots_present(include_decor: bool = true) -> void:
@@ -1454,11 +1737,17 @@ func _ensure_starter_spots_present(include_decor: bool = true) -> void:
 			continue
 		var cell: Vector2i = item["cell"] as Vector2i
 		var b_data: BuildingData = GameManager.building_catalog[bid] as BuildingData
-		if b_data != null and _can_place_building(b_data, cell):
+		if b_data == null:
+			continue
+		if not _can_place_building(b_data, cell):
+			cell = _migrate_legacy_cell_to_v4(bid, b_data, cell, 4)
+		if _can_place_building(b_data, cell):
 			_place_building_internal(bid, cell, true, GameManager.get_shop_level(bid))
+		else:
+			_protect_save(bid)
 
 
-func _place_building_internal(building_id: String, origin_cell: Vector2i, is_free_init: bool, b_level: int = 1) -> void:
+func _place_building_internal(building_id: String, origin_cell: Vector2i, is_free_init: bool, b_level: int = 1, instance_id: String = "") -> void:
 	var b_data: BuildingData = GameManager.building_catalog[building_id] as BuildingData
 	var b_node: Node2D = BUILDING_SCRIPT.new()
 	b_node.setup(b_data, origin_cell, b_level)
@@ -1468,18 +1757,21 @@ func _place_building_internal(building_id: String, origin_cell: Vector2i, is_fre
 	if not _building_nodes.has(building_id):
 		_building_nodes[building_id] = []
 	(_building_nodes[building_id] as Array).append(b_node)
-	GameManager.register_building(building_id, origin_cell, b_level)
+	var entry := GameManager.register_building(building_id, origin_cell, b_level, instance_id, is_free_init)
+	b_node.instance_id = entry["instance_id"]
+	_instances[b_node.instance_id] = b_node
 	if not is_free_init:
 		b_node.play_tap_bounce()
+		_puff(b_node.position)
 
 
-func _can_place_building(b_data: BuildingData, origin_cell: Vector2i) -> bool:
+func _can_place_building(b_data: BuildingData, origin_cell: Vector2i, moving: Node2D = null) -> bool:
 	var cells: Array[Vector2i] = _get_footprint_cells(origin_cell, b_data.footprint)
 	var base_elev: float = TownMapLayout.get_elevation(origin_cell)
 	for c in cells:
 		if not _ground.is_inside_map(c):
 			return false
-		if _occupied_cells.has(c):
+		if _occupied_cells.has(c) and _occupied_cells[c] != moving:
 			return false
 		if not TownMapLayout.is_cell_unlocked(c, GameManager.unlocked_districts):
 			return false
@@ -1493,7 +1785,7 @@ func _can_place_building(b_data: BuildingData, origin_cell: Vector2i) -> bool:
 				continue
 		if absf(TownMapLayout.get_elevation(c) - base_elev) > 0.01:
 			return false
-		if not TownMapLayout.is_anchor_cell(c, b_data.building_id).is_empty():
+		if not TownMapLayout.is_anchor_cell(c).is_empty():
 			return false
 		var info: Dictionary = TownMapLayout.get_cell_info(c)
 		if not bool(info.get("buildable", false)):
@@ -1515,6 +1807,8 @@ func _spawn_cat_agent(species: SpeciesData) -> void:
 	var cat: Node2D = ANIMAL_SCENE.instantiate() as Node2D
 	var start_cell: Vector2i = _road_list[randi() % _road_list.size()]
 	cat.setup(species, _astar, _road_list, start_cell)
+	if _animal_agents.size() < ResidentManager.resident_instances.size():
+		cat.bind_resident(ResidentManager.resident_instances[_animal_agents.size()])
 	_ysort_objects.add_child(cat)
 	_animal_agents.append(cat)
 
@@ -1524,45 +1818,225 @@ func _on_resident_added(species: SpeciesData) -> void:
 	_refresh_resource_hud(EconomyManager.coins, EconomyManager.fish, EconomyManager.fame)
 
 
-func _on_fever_updated(building_id: String, remaining_sec: float) -> void:
-	if not _building_nodes.has(building_id):
-		return
-	for b_node in _building_nodes[building_id]:
-		b_node.set_fever(remaining_sec > 0.0)
+func _on_fever_updated(instance_id: String, remaining_sec: float) -> void:
+	var node: Node2D = _instances.get(instance_id)
+	if is_instance_valid(node):
+		node.set_fever(remaining_sec > 0.0)
 
 
-func _on_shop_level_changed(building_id: String, new_level: int) -> void:
-	if not _building_nodes.has(building_id):
+func _on_shop_level_changed(instance_id: String, new_level: int) -> void:
+	var node: Node2D = _instances.get(instance_id)
+	if is_instance_valid(node):
+		node.set_level(new_level)
+
+
+func is_town_interactive() -> bool:
+	return _town_ready and not _transaction_busy and not MiniGameBridge.is_in_minigame and _overlay_layer.get_child_count() == 0
+
+
+func is_town_idle() -> bool:
+	return (
+		is_town_interactive() and not _build_drawer.visible and not _edit_mode
+		and _pending_build_id.is_empty() and not _camera.has_active_gesture()
+	)
+
+
+func open_town_panel(panel: Control) -> bool:
+	if panel == null or not is_town_interactive():
+		return false
+	_build_drawer.hide()
+	_exit_edit_mode(false)
+	_cancel_build_mode()
+	_overlay_layer.add_child(panel)
+	return true
+
+
+func _open_system_menu() -> void:
+	if not is_town_interactive():
 		return
-	for b_node in _building_nodes[building_id]:
-		b_node.set_level(new_level)
+	if system_menu_requested.get_connections().is_empty():
+		_request_quit()
+	else:
+		system_menu_requested.emit()
+
+
+func _on_overlay_changed(blocked: bool) -> void:
+	blocked = blocked or MiniGameBridge.is_in_minigame
+	_camera.input_blocked = blocked
+	for ctrl in _hud.get_children():
+		if ctrl is Control:
+			ctrl.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED if blocked else Control.FOCUS_BEHAVIOR_INHERITED
+			ctrl.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED if blocked else Control.MOUSE_BEHAVIOR_INHERITED
+
+
+func _on_focus_changed(control: Control) -> void:
+	if not _overlay_layer.owns_focus(control) and not MiniGameBridge.is_in_minigame:
+		control.release_focus()
+		return
+	if control is Button and control.get_theme_stylebox("focus") is StyleBoxEmpty:
+		control.add_theme_stylebox_override("focus", StorybookUI.make_focus_box(14))
+
+
+func _input(event: InputEvent) -> void:
+	if not _town_ready or not event is InputEventKey or not event.pressed or event.echo:
+		return
+	var focus := get_viewport().gui_get_focus_owner()
+	if focus is LineEdit or focus is TextEdit:
+		if event.keycode == KEY_ESCAPE:
+			focus.release_focus()
+			get_viewport().set_input_as_handled()
+		return
+	if event.keycode == KEY_ESCAPE:
+		get_viewport().set_input_as_handled()
+		request_back()
+	elif is_town_idle() and event.keycode >= KEY_1 and event.keycode <= KEY_4 and not event.is_command_or_control_pressed() and not event.alt_pressed:
+		var bid := CORE_BUILDING_IDS[event.keycode - KEY_1]
+		var buildings: Array = _building_nodes.get(bid, [])
+		if not buildings.is_empty():
+			get_viewport().set_input_as_handled()
+			_on_vip_focus_requested(bid)
+
+
+func request_back() -> void:
+	if MiniGameBridge.is_in_minigame:
+		if is_instance_valid(_active_game):
+			if _active_game.has_method("request_back"):
+				_active_game.call("request_back")
+			elif _active_game.has_method("_on_back_pressed"):
+				_active_game.call("_on_back_pressed")
+			elif _active_game.has_method("_on_close_pressed"):
+				_active_game.call("_on_close_pressed")
+		return
+	if _overlay_layer.close_top():
+		return
+	if _selected_edit_building != null:
+		_clear_edit_selection()
+	elif _edit_mode:
+		_exit_edit_mode(true)
+	elif _pending_build_id != "":
+		_cancel_build_mode()
+	elif _build_drawer.visible:
+		_build_drawer.hide()
+	else:
+		_request_quit()
+
+
+func _request_quit() -> void:
+	var detail := "离开前将保存当前进度。" if not SaveManager.write_blocked else SaveManager.last_error
+	_overlay_layer.confirm("离开小镇？", detail, "退出", _quit_after_save)
+
+
+func _quit_after_save() -> void:
+	if SaveManager.write_blocked or SaveManager.save_game():
+		get_tree().quit()
+	else:
+		_overlay_layer.confirm("保存失败", SaveManager.last_error + " 取消后可重试。", "不保存退出", get_tree().quit, true)
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
-		SaveManager.save_game()
+	if not _town_ready:
+		return
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _overlay_layer.get_child_count() > 0:
+		# 具备原生返回处理的面板会收到同一通知，避免一次返回同时取消改名并关闭图鉴。
+		var top := _overlay_layer.get_child(-1)
+		if not top.get_script() in [ROSTER_PANEL_SCRIPT, INSPECTOR_SCRIPT]:
+			request_back()
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		request_back()
+	elif what == NOTIFICATION_APPLICATION_PAUSED and not SaveManager.write_blocked:
+		_save_progress()
+
+
+func _exit_tree() -> void:
+	_town_ready = false
+	get_tree().auto_accept_quit = _old_auto_quit
+	get_tree().quit_on_go_back = _old_back_quit
 
 
 func _cancel_build_mode() -> void:
 	_pending_build_id = ""
+	_preview_pinned = false
+	_preview_key.clear()
 	if _build_status_bar != null:
 		_build_status_bar.visible = false
 	_ground.clear_build_preview()
 
 
 func _refresh_resource_hud(coins: int, fish: int, fame: int) -> void:
-	if _coin_val_label != null:
-		_coin_val_label.text = str(coins)
-	if _fish_val_label != null:
-		_fish_val_label.text = str(fish)
-	if _fame_val_label != null:
-		_fame_val_label.text = str(fame)
-	if _resident_val_label != null:
-		_resident_val_label.text = str(ResidentManager.residents.size())
-	_resource_label.text = "小鱼干: %d | 鲜鱼: %d | 繁荣度: %d | 居民: %d" % [
-		coins, fish, fame, ResidentManager.residents.size()
-	]
+	_set_counter(_coin_val_label, coins, "小鱼干")
+	_set_counter(_fish_val_label, fish, "鲜鱼")
+	_set_counter(_fame_val_label, fame, "繁荣度")
+	_set_counter(_resident_val_label, ResidentManager.residents.size(), "居民")
 	_refresh_signpost_affordability()
+	if _build_status_bar.visible and not _preview_key.is_empty() and not _transaction_busy:
+		_update_preview(_preview_cell)
+
+
+func _counter_text(value: int) -> String:
+	return "%.1f万" % (float(value) / 10000.0) if value >= 10000 else str(value)
+
+
+func _set_counter(label: Label, value: int, title: String) -> void:
+	var old := int(label.get_meta("amount", 0))
+	label.set_meta("amount", value)
+	if not _town_ready:
+		label.text = _counter_text(value)
+		return
+	if value == old:
+		return
+	if value > old:
+		_income[title] = int(_income.get(title, 0)) + value - old
+		if _income_delay <= 0.0:
+			_income_delay = 0.4
+	var previous := label.get_meta("anim", null) as Tween if label.has_meta("anim") else null
+	if previous != null:
+		previous.kill()
+	label.pivot_offset = label.size * 0.5
+	label.scale = Vector2.ONE * 1.18
+	var tween := label.create_tween().set_parallel()
+	label.set_meta("anim", tween)
+	tween.tween_property(label, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_method(func(n: int) -> void: label.text = _counter_text(n), old, value, 0.24)
+
+
+func _flush_income() -> void:
+	var parts: Array[String] = []
+	for item in _income:
+		parts.append("%s +%d" % [item, _income[item]])
+	_income.clear()
+	if not is_town_idle() or parts.is_empty():
+		return
+	var label := Label.new()
+	label.text = "   ".join(parts)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_size_override("font_size", 26)
+	label.add_theme_color_override("font_color", Color("#265438"))
+	label.add_theme_color_override("font_outline_color", Color("#FFF6DC"))
+	label.add_theme_constant_override("outline_size", 8)
+	_hud.add_child(label)
+	var top := _toast_label.get_global_rect().end.y if _toast_label.visible else _status_strip.get_global_rect().end.y
+	label.position = Vector2(_top_bar.position.x + 16, top + 46)
+	var tween := label.create_tween()
+	tween.tween_property(label, "position:y", label.position.y - 40, 1.2)
+	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.5).set_delay(0.7)
+	tween.tween_callback(label.queue_free)
+
+
+func _puff(point: Vector2) -> void:
+	for i in range(10):
+		var dust := Polygon2D.new()
+		var vertices := PackedVector2Array()
+		for side in range(12):
+			vertices.append(Vector2.RIGHT.rotated(TAU * side / 12) * (6 + i % 4 * 3))
+		dust.polygon = vertices
+		dust.color = Color("#FFF1CF", 0.83)
+		dust.z_index = 5
+		dust.position = point + Vector2((i - 4.5) * 15, 0)
+		add_child(dust)
+		var tween := dust.create_tween()
+		tween.tween_property(dust, "position", dust.position + Vector2((i - 4.5) * 14, -36 - i % 3 * 16), 0.48).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tween.parallel().tween_property(dust, "modulate:a", 0.0, 0.48)
+		tween.tween_callback(dust.queue_free)
 
 
 func _show_toast(message: String) -> void:
@@ -1587,13 +2061,14 @@ func _setup_bridge_landmark() -> void:
 	_bridge_landmark.add_child(_bridge_sprite)
 
 	_bridge_badge = Label.new()
+	_bridge_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_bridge_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_bridge_badge.position = Vector2(-140.0, -142.0)
 	_bridge_badge.custom_minimum_size = Vector2(280.0, 52.0)
 	_bridge_badge.add_theme_color_override("font_color", Color("#4A3525"))
 	_bridge_badge.add_theme_color_override("font_outline_color", Color("#FFF8EC"))
 	_bridge_badge.add_theme_constant_override("outline_size", 5)
-	_bridge_badge.add_theme_font_size_override("font_size", 18)
+	_bridge_badge.add_theme_font_size_override("font_size", 30)
 	_bridge_landmark.add_child(_bridge_badge)
 
 	_update_bridge_visual()
@@ -1605,29 +2080,30 @@ func _update_bridge_visual() -> void:
 	var unlocked: bool = PackLoader.is_district_unlocked("dog_park")
 	if _broken_bridge_prop != null and is_instance_valid(_broken_bridge_prop):
 		_broken_bridge_prop.visible = not unlocked
+	_bridge_badge.visible = unlocked
 	if unlocked:
 		var bridge_tex := PackLoader.get_texture("prop_repaired_bridge")
 		if bridge_tex == null and ResourceLoader.exists("res://packs/pack_dogs/assets/prop_repaired_bridge.png"):
 			bridge_tex = load("res://packs/pack_dogs/assets/prop_repaired_bridge.png") as Texture2D
 		if bridge_tex != null:
 			_bridge_sprite.texture = bridge_tex
+			_bridge_sprite.scale = Vector2.ONE * (215.0 / bridge_tex.get_width())
+			_bridge_sprite.position = Vector2(0, -82)
 			_bridge_sprite.visible = true
 		_bridge_badge.text = "通往汪汪公园区 ✓"
 		_bridge_badge.add_theme_color_override("font_color", Color("#2D6B45"))
 	else:
 		_bridge_sprite.visible = false
-		var cost: int = PackLoader.get_district_unlock_cost("dog_park")
-		_bridge_badge.text = "东侧断桥 (点此修桥)\n解锁汪汪公园区 · %d 小鱼干" % cost
-		_bridge_badge.add_theme_color_override("font_color", Color("#8C4A27"))
 
 
 func _refresh_pack_hud_controls() -> void:
 	var dog_unlocked: bool = PackLoader.is_district_unlocked("dog_park")
 	if _bridge_hud_btn != null:
-		_bridge_hud_btn.text = "狗区 ✓" if dog_unlocked else "修断桥"
+		_bridge_hud_btn.text = "扩建" if dog_unlocked else "修断桥"
 	var capy_unlocked: bool = PackLoader.is_district_unlocked("capybara_onsen")
 	if _capybara_btn != null:
-		_capybara_btn.text = "温泉街 ✓" if capy_unlocked else "温泉街(500)"
+		_capybara_btn.visible = not capy_unlocked
+		_capybara_btn.text = "温泉街(%d)" % int(TownMapLayout.get_stage_def("capybara_onsen").cost)
 
 	for b_data in PackLoader.get_unlocked_pack_buildings():
 		if _pack_build_buttons.has(b_data.building_id):
@@ -1635,9 +2111,13 @@ func _refresh_pack_hud_controls() -> void:
 		var pack_tex_path: String = PackLoader.get_texture_path(b_data.building_id)
 		var card := _add_build_card(b_data, pack_tex_path)
 		_pack_build_buttons[b_data.building_id] = card
+	_refresh_cards()
 
 
 func _on_bridge_hud_btn_pressed() -> void:
+	if PackLoader.is_district_unlocked("dog_park"):
+		_on_expand_town_pressed()
+		return
 	AudioManager.play_sfx("ui_click")
 	_build_drawer.visible = false
 	_cancel_build_mode()
@@ -1655,100 +2135,23 @@ func _on_east_bridge_tapped() -> void:
 	_open_bridge_repair_popup()
 
 
-func _resize_bridge_popup() -> void:
-	if _bridge_popup == null or not is_instance_valid(_bridge_popup):
-		return
-	var vp_w: float = get_viewport_rect().size.x
-	var half_w: float = minf(430.0, (vp_w - 56.0) * 0.5)
-	_bridge_popup.offset_left = -half_w
-	_bridge_popup.offset_right = half_w
-
-
 func _open_bridge_repair_popup() -> void:
-	if _bridge_popup != null:
-		_resize_bridge_popup()
-		_bridge_popup.visible = true
+	if not is_town_interactive() or PackLoader.is_district_unlocked("dog_park"):
 		return
-	var cost: int = PackLoader.get_district_unlock_cost("dog_park")
-	_bridge_popup = PanelContainer.new()
+	var rule := TownMapLayout.get_stage_def("dog_park")
+	_bridge_popup = _overlay_layer.confirm("修复东侧断桥",
+		"需要镇长 Lv.%d 和 %d 小鱼干。修桥后开通汪汪公园与东港，迎接柯基入住。\n当前 Lv.%d · 持有 %d 小鱼干" % [
+			rule.req_level, rule.cost, QuestManager.get_mayor_rank_level(), EconomyManager.coins
+		], "确认修桥", _on_confirm_repair_bridge)
 	_bridge_popup.name = "BridgeRepairPopup"
-	_bridge_popup.anchors_preset = Control.PRESET_CENTER
-	_bridge_popup.anchor_left = 0.5
-	_bridge_popup.anchor_top = 0.5
-	_bridge_popup.anchor_right = 0.5
-	_bridge_popup.anchor_bottom = 0.5
-	_bridge_popup.offset_top = -215.0
-	_bridge_popup.offset_bottom = 215.0
-	_resize_bridge_popup()
-
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_top", 22)
-	margin.add_theme_constant_override("margin_bottom", 22)
-	_bridge_popup.add_child(margin)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 16)
-	margin.add_child(vbox)
-
-	var title := Label.new()
-	title.text = "修复东侧断桥 · 开通汪汪公园区"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 26)
-	vbox.add_child(title)
-
-	var desc := Label.new()
-	desc.text = "花费 %d 小鱼干修好东侧木桥：\n• 解锁【汪汪公园区】扩展包与大骨头烧烤摊\n• 迎接第一位跨区好友「柯基」来猫猫主街串门！" % cost
-	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_size_override("font_size", 21)
-	vbox.add_child(desc)
-
-	var btn_row := HBoxContainer.new()
-	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	btn_row.add_theme_constant_override("separation", 14)
-	vbox.add_child(btn_row)
-
-	var confirm_btn := Button.new()
-	confirm_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	confirm_btn.custom_minimum_size = Vector2(0, 72)
-	confirm_btn.add_theme_font_size_override("font_size", 22)
-	confirm_btn.icon = StorybookUI.load_icon("res://assets/textures/ui/icon_bridge_dog.png", 34)
-	confirm_btn.text = "确认修桥 (%d)" % cost
-	StorybookUI.style_cta_button(confirm_btn, "coral", 18)
-	confirm_btn.pressed.connect(_on_confirm_repair_bridge)
-	btn_row.add_child(confirm_btn)
-
-	var close_btn := Button.new()
-	close_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	close_btn.custom_minimum_size = Vector2(0, 72)
-	close_btn.add_theme_font_size_override("font_size", 22)
-	close_btn.text = "稍后再说"
-	StorybookUI.style_cta_button(close_btn, "cream", 18)
-	close_btn.pressed.connect(func() -> void:
-		AudioManager.play_sfx("ui_click")
-		if _bridge_popup != null:
-			_bridge_popup.visible = false
-	)
-	btn_row.add_child(close_btn)
-
-	_hud.add_child(_bridge_popup)
 
 
 func _on_confirm_repair_bridge() -> void:
-	if _bridge_popup != null:
-		_bridge_popup.visible = false
-	if PackLoader.unlock_dog_park():
-		AudioManager.play_sfx("stage_sparkle", -1.0, 0.03)
-		AudioManager.play_sfx("build_place", -1.5, 0.04)
-		GameManager.show_toast("东侧断桥修好啦！「柯基」摇着尾巴来串门，点「建造」可放「汪汪大骨头烧烤摊」！")
-	else:
-		AudioManager.play_sfx("cat_grumpy", -3.0, 0.05)
-		var cost: int = PackLoader.get_district_unlock_cost("dog_park")
-		GameManager.show_toast("小鱼干不足（需要 %d 小鱼干）！先进猫咪店铺玩一局赚一点吧~" % cost)
+	if is_instance_valid(_bridge_popup):
+		_bridge_popup.queue_free()
+	_on_district_unlock_requested("dog_park")
 
 
 func _on_pack_unlocked(pack_id: String) -> void:
-	_on_world_districts_changed(pack_id)
-	_refresh_resource_hud(EconomyManager.coins, EconomyManager.fish, EconomyManager.fame)
+	if not _transaction_busy:
+		_on_world_districts_changed(pack_id)

@@ -2,7 +2,8 @@ class_name RecipeBookPanel
 extends Control
 
 ## 店铺菜谱研发树与口碑星级面板（竖屏 9:16 暖绘本弹窗）
-## 支持从 BuildingInspectorPopup 定向进入指定店铺标签页，研发 17 道递进菜谱、切换「今日主打」并查看 1★–5★ 口碑进度。
+## 支持从 BuildingInspectorPopup 定向进入指定店铺标签页，研发递进菜谱、切换「今日主打」并查看 1★–5★ 口碑进度。
+## 菜谱与口碑按 building_id 管理，支持多比例安全区自适应与键盘 Esc/返回键关闭。
 
 signal closed()
 
@@ -30,6 +31,7 @@ var _rep_progress_label: Label
 var _rep_breakdown_label: Label
 
 # Scrollable recipes list
+var _scroll: ScrollContainer
 var _recipes_vbox: VBoxContainer
 
 
@@ -37,6 +39,8 @@ func setup(initial_shop_id: String = "shop_cat_meal") -> void:
 	var valid_ids: Array[String] = RecipeCatalog.get_shop_ids()
 	if valid_ids.has(initial_shop_id):
 		_selected_shop_id = initial_shop_id
+	elif not valid_ids.is_empty():
+		_selected_shop_id = valid_ids[0]
 	else:
 		_selected_shop_id = "shop_cat_meal"
 	if _built:
@@ -59,19 +63,33 @@ func get_selected_shop_id() -> String:
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_ui()
 	_built = true
 	_connect_signals()
 	_refresh_content()
-	modulate.a = 0.0
-	var tw := create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	tw.tween_property(self, "modulate:a", 1.0, 0.14)
+	if DisplayServer.get_name() != "headless":
+		modulate.a = 0.0
+		var tw := create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		tw.tween_property(self, "modulate:a", 1.0, 0.14)
 
 
 func _exit_tree() -> void:
 	_disconnect_signals()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and not _closing and StorybookUI.is_topmost_overlay(self):
+		_close_panel()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _closing or not StorybookUI.is_topmost_overlay(self):
+		return
+	if event.is_action_pressed("ui_cancel") or (event is InputEventKey and (event as InputEventKey).pressed and not (event as InputEventKey).echo and (event as InputEventKey).keycode == KEY_ESCAPE):
+		get_viewport().set_input_as_handled()
+		_close_panel()
 
 
 func _connect_signals() -> void:
@@ -106,22 +124,30 @@ func _on_resources_changed(_coins: int, _fish: int, _fame: int) -> void:
 		_refresh_content()
 
 
-func _on_shop_level_changed(_building_id: String, _new_level: int) -> void:
+func _on_shop_level_changed(_target_id: String, _new_level: int) -> void:
 	if _built and not _closing:
 		_refresh_content()
 
 
-func _is_dog_park_unlocked() -> bool:
+func _is_district_unlocked(district_id: String) -> bool:
 	if GameManager == null:
 		return false
-	return GameManager.unlocked_districts.has("dog_park")
+	return GameManager.unlocked_districts.has(district_id)
+
+
+func _get_shop_required_district(shop_id: String) -> String:
+	if shop_id == "shop_dog_bbq":
+		return "dog_park"
+	if shop_id == "shop_capybara_onsen":
+		return "capybara_onsen"
+	return ""
 
 
 func _build_ui() -> void:
-	# 1. 半透明暖棕遮罩背景（点击空白处关闭）
+	# 1. 半透明暖棕遮罩背景（点击空白处关闭，阻止穿透）
 	var backdrop := ColorRect.new()
 	backdrop.name = "Backdrop"
-	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop.color = Color("#3A2719", 0.58)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	backdrop.gui_input.connect(_on_backdrop_input)
@@ -130,14 +156,16 @@ func _build_ui() -> void:
 	# 2. 竖屏安全区居中限宽容器（最大宽度 960px）
 	var margin := MarginContainer.new()
 	margin.name = "SafeMargin"
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(margin)
-	SafeAreaHelper.apply_to_control(margin, 26.0, 86.0, -26.0, -86.0, 960.0)
+	SafeAreaHelper.apply_to_control(margin, 24.0, 72.0, -24.0, -72.0, 960.0)
 
 	# 3. 暖绘本主卡片
 	var card := PanelContainer.new()
 	card.name = "RecipeBookCard"
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
 	card.add_theme_stylebox_override(
 		"panel",
@@ -146,18 +174,20 @@ func _build_ui() -> void:
 	margin.add_child(card)
 
 	var root_vbox := VBoxContainer.new()
+	root_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root_vbox.add_theme_constant_override("separation", 12)
 	card.add_child(root_vbox)
 
 	# 头部标题栏
 	_build_header(root_vbox)
 
-	# 4 店铺标签切换行
+	# 店铺标签切换行
 	_build_shop_tabs(root_vbox)
 
-	# 汪汪区未解锁温和提示条（仅查看 shop_dog_bbq 且未解锁 dog_park 时显示）
+	# 扩展区未解锁温和提示条
 	_lock_notice_panel = PanelContainer.new()
-	_lock_notice_panel.name = "DogParkLockNotice"
+	_lock_notice_panel.name = "DistrictLockNotice"
 	_lock_notice_panel.visible = false
 	_lock_notice_panel.add_theme_stylebox_override(
 		"panel",
@@ -167,26 +197,26 @@ func _build_ui() -> void:
 
 	_lock_notice_label = Label.new()
 	_lock_notice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_lock_notice_label.text = "🔒 汪汪公园区尚未解锁：修复东侧断桥后即可建造汪汪大骨头烧烤摊，当前可先预览菜谱树~"
 	_lock_notice_label.add_theme_color_override("font_color", StorybookUI.COL_INK_SOFT)
-	_lock_notice_label.add_theme_font_size_override("font_size", 18)
+	_lock_notice_label.add_theme_font_size_override("font_size", 22)
 	_lock_notice_panel.add_child(_lock_notice_label)
 
 	# 店铺口碑与总倍率卡片
 	_build_reputation_card(root_vbox)
 
 	# 菜谱列表滚动区
-	var scroll := ScrollContainer.new()
-	scroll.name = "RecipeScroll"
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	root_vbox.add_child(scroll)
+	_scroll = ScrollContainer.new()
+	_scroll.name = "RecipeScroll"
+	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	root_vbox.add_child(_scroll)
 
 	_recipes_vbox = VBoxContainer.new()
 	_recipes_vbox.name = "RecipesVBox"
 	_recipes_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_recipes_vbox.add_theme_constant_override("separation", 12)
-	scroll.add_child(_recipes_vbox)
+	_scroll.add_child(_recipes_vbox)
 
 
 func _build_header(parent: VBoxContainer) -> void:
@@ -202,19 +232,20 @@ func _build_header(parent: VBoxContainer) -> void:
 	var title_lbl := Label.new()
 	title_lbl.text = "菜谱研发与店铺口碑"
 	title_lbl.add_theme_color_override("font_color", StorybookUI.COL_INK)
-	title_lbl.add_theme_font_size_override("font_size", 34)
+	title_lbl.add_theme_font_size_override("font_size", 36)
 	title_vbox.add_child(title_lbl)
 
 	_subtitle_label = Label.new()
+	_subtitle_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_subtitle_label.add_theme_color_override("font_color", StorybookUI.COL_INK_SOFT)
-	_subtitle_label.add_theme_font_size_override("font_size", 19)
+	_subtitle_label.add_theme_font_size_override("font_size", 22)
 	title_vbox.add_child(_subtitle_label)
 
 	var close_btn := Button.new()
 	close_btn.name = "CloseButton"
 	close_btn.text = "关闭"
-	close_btn.custom_minimum_size = Vector2(120.0, 58.0)
-	close_btn.add_theme_font_size_override("font_size", 24)
+	close_btn.custom_minimum_size = Vector2(132.0, 76.0)
+	close_btn.add_theme_font_size_override("font_size", 26)
 	StorybookUI.style_cta_button(close_btn, "wood", 16)
 	close_btn.pressed.connect(_close_panel)
 	header.add_child(close_btn)
@@ -231,8 +262,10 @@ func _build_shop_tabs(parent: VBoxContainer) -> void:
 		var tab_btn := Button.new()
 		tab_btn.name = "Tab_%s" % sid
 		tab_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tab_btn.custom_minimum_size = Vector2(0.0, 56.0)
-		tab_btn.add_theme_font_size_override("font_size", 21)
+		tab_btn.custom_minimum_size = Vector2(0.0, 68.0)
+		tab_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		tab_btn.clip_text = true
+		tab_btn.add_theme_font_size_override("font_size", 22)
 		tab_btn.pressed.connect(_on_shop_tab_pressed.bind(sid))
 		tab_row.add_child(tab_btn)
 		_tab_buttons[sid] = tab_btn
@@ -243,7 +276,7 @@ func _build_reputation_card(parent: VBoxContainer) -> void:
 	rep_card.name = "ReputationCard"
 	rep_card.add_theme_stylebox_override(
 		"panel",
-		StorybookUI.make_panel_box(Color("#FFF1D4"), StorybookUI.COL_INK, 3, 20, 18.0, 14.0, 4)
+		StorybookUI.make_panel_box(Color("#FFF1D4"), StorybookUI.COL_INK, 3, 20, 16.0, 12.0, 4)
 	)
 	parent.add_child(rep_card)
 
@@ -257,11 +290,11 @@ func _build_reputation_card(parent: VBoxContainer) -> void:
 	top_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_child(top_row)
 
-	var star_tex: Texture2D = StorybookUI.load_icon(ICON_FAME_STAR, 36)
+	var star_tex: Texture2D = StorybookUI.load_icon(ICON_FAME_STAR, 34)
 	if star_tex != null:
 		var star_icon := TextureRect.new()
 		star_icon.texture = star_tex
-		star_icon.custom_minimum_size = Vector2(36.0, 36.0)
+		star_icon.custom_minimum_size = Vector2(34.0, 34.0)
 		star_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		top_row.add_child(star_icon)
 
@@ -271,8 +304,9 @@ func _build_reputation_card(parent: VBoxContainer) -> void:
 	top_row.add_child(name_star_vbox)
 
 	_rep_shop_label = Label.new()
+	_rep_shop_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_rep_shop_label.add_theme_color_override("font_color", StorybookUI.COL_INK)
-	_rep_shop_label.add_theme_font_size_override("font_size", 25)
+	_rep_shop_label.add_theme_font_size_override("font_size", 26)
 	name_star_vbox.add_child(_rep_shop_label)
 
 	_rep_stars_label = Label.new()
@@ -289,26 +323,26 @@ func _build_reputation_card(parent: VBoxContainer) -> void:
 
 	_rep_mult_label = Label.new()
 	_rep_mult_label.add_theme_color_override("font_color", StorybookUI.COL_INK)
-	_rep_mult_label.add_theme_font_size_override("font_size", 21)
+	_rep_mult_label.add_theme_font_size_override("font_size", 22)
 	mult_pill.add_child(_rep_mult_label)
 
 	# 中部行：星级进度条
 	_rep_progress_bar = ProgressBar.new()
 	_rep_progress_bar.show_percentage = false
-	_rep_progress_bar.custom_minimum_size = Vector2(0.0, 22.0)
+	_rep_progress_bar.custom_minimum_size = Vector2(0.0, 20.0)
 	_rep_progress_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	var pb_bg := StyleBoxFlat.new()
 	pb_bg.bg_color = Color("#E7D6BC")
 	pb_bg.border_color = StorybookUI.COL_INK
 	pb_bg.set_border_width_all(2)
-	pb_bg.set_corner_radius_all(11)
+	pb_bg.set_corner_radius_all(10)
 
 	var pb_fill := StyleBoxFlat.new()
 	pb_fill.bg_color = StorybookUI.COL_GOLD
 	pb_fill.border_color = StorybookUI.COL_INK
 	pb_fill.set_border_width_all(2)
-	pb_fill.set_corner_radius_all(9)
+	pb_fill.set_corner_radius_all(8)
 
 	_rep_progress_bar.add_theme_stylebox_override("background", pb_bg)
 	_rep_progress_bar.add_theme_stylebox_override("fill", pb_fill)
@@ -317,19 +351,21 @@ func _build_reputation_card(parent: VBoxContainer) -> void:
 	_rep_progress_label = Label.new()
 	_rep_progress_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_rep_progress_label.add_theme_color_override("font_color", StorybookUI.COL_INK_SOFT)
-	_rep_progress_label.add_theme_font_size_override("font_size", 18)
+	_rep_progress_label.add_theme_font_size_override("font_size", 22)
 	vbox.add_child(_rep_progress_label)
 
 	_rep_breakdown_label = Label.new()
 	_rep_breakdown_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_rep_breakdown_label.add_theme_color_override("font_color", StorybookUI.COL_INK)
-	_rep_breakdown_label.add_theme_font_size_override("font_size", 18)
+	_rep_breakdown_label.add_theme_font_size_override("font_size", 22)
 	vbox.add_child(_rep_breakdown_label)
 
 
 func _refresh_content() -> void:
 	if not _built:
 		return
+
+	var prev_scroll_y: int = _scroll.scroll_vertical if _scroll != null else 0
 
 	var total_all: int = RecipeCatalog.get_all_recipes().size()
 	var unlocked_all: int = RecipeManager.get_unlocked_count() if RecipeManager != null else 0
@@ -340,28 +376,38 @@ func _refresh_content() -> void:
 	_refresh_reputation_card()
 	_refresh_recipe_cards()
 
+	if _scroll != null and prev_scroll_y > 0:
+		_scroll.set_deferred("scroll_vertical", prev_scroll_y)
+
 
 func _refresh_shop_tabs() -> void:
-	var dog_unlocked: bool = _is_dog_park_unlocked()
 	for sid in RecipeCatalog.get_shop_ids():
 		var btn: Button = _tab_buttons.get(sid) as Button
 		if btn == null:
 			continue
 		var short_name: String = RecipeCatalog.get_shop_short_name(sid)
-		var is_locked_dog: bool = sid == "shop_dog_bbq" and not dog_unlocked
-		btn.text = "🔒 %s" % short_name if is_locked_dog else short_name
+		var req_dist: String = _get_shop_required_district(sid)
+		var is_locked: bool = not req_dist.is_empty() and not _is_district_unlocked(req_dist)
+		btn.text = "🔒 %s" % short_name if is_locked else short_name
 		var is_active: bool = sid == _selected_shop_id
 		if is_active:
 			StorybookUI.style_cta_button(btn, "coral", 14)
-			btn.modulate = Color(1.0, 1.0, 1.0, 0.92 if is_locked_dog else 1.0)
-		elif is_locked_dog:
+			btn.modulate = Color(1.0, 1.0, 1.0, 0.94 if is_locked else 1.0)
+		elif is_locked:
 			StorybookUI.style_cta_button(btn, "wood", 14)
-			btn.modulate = Color(0.86, 0.82, 0.78, 0.78)
+			btn.modulate = Color(0.86, 0.82, 0.78, 0.82)
 		else:
 			StorybookUI.style_cta_button(btn, "cream", 14)
 			btn.modulate = Color.WHITE
 
-	_lock_notice_panel.visible = (_selected_shop_id == "shop_dog_bbq" and not dog_unlocked)
+	var cur_req_dist: String = _get_shop_required_district(_selected_shop_id)
+	var show_lock: bool = not cur_req_dist.is_empty() and not _is_district_unlocked(cur_req_dist)
+	_lock_notice_panel.visible = show_lock
+	if show_lock:
+		if cur_req_dist == "dog_park":
+			_lock_notice_label.text = "🔒 汪汪公园区尚未解锁：达到镇长 Lv.3 并修复东侧断桥后即可建造烧烤摊，当前可先预览菜谱树~"
+		elif cur_req_dist == "capybara_onsen":
+			_lock_notice_label.text = "🔒 卡皮巴拉温泉谷尚未解锁：达到镇长 Lv.5 并解锁西侧温泉谷后即可建造温泉屋，当前可先预览~"
 
 
 func _refresh_reputation_card() -> void:
@@ -391,7 +437,7 @@ func _refresh_reputation_card() -> void:
 		else {"recipe_bonus": 0.0, "featured_bonus": 0.0, "reputation_bonus": 0.0, "total_multiplier": 1.0}
 	)
 	var total_mult: float = float(breakdown.get("total_multiplier", 1.0))
-	_rep_mult_label.text = "菜谱与口碑总倍率 ×%.2f" % total_mult
+	_rep_mult_label.text = "倍率 ×%.2f" % total_mult
 
 	_rep_progress_bar.min_value = 0.0
 	_rep_progress_bar.max_value = 100.0
@@ -450,10 +496,10 @@ func _build_recipe_card(entry: Dictionary) -> Control:
 		border_w = 3
 	elif unlocked:
 		card_bg = Color("#F4FBF5")
-		card_border = StorybookUI.COL_MINT
+		card_border = StorybookUI.COL_MINT_DARK
 	elif can_unlock:
 		card_bg = Color("#FFF8EE")
-		card_border = StorybookUI.COL_CORAL
+		card_border = StorybookUI.COL_CORAL_DARK
 	else:
 		card_bg = Color("#F7F0E3")
 		card_border = StorybookUI.COL_WOOD_LIGHT
@@ -463,11 +509,11 @@ func _build_recipe_card(entry: Dictionary) -> Control:
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.add_theme_stylebox_override(
 		"panel",
-		StorybookUI.make_panel_box(card_bg, card_border, border_w, 18, 16.0, 12.0, 2)
+		StorybookUI.make_panel_box(card_bg, card_border, border_w, 18, 14.0, 12.0, 2)
 	)
 
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 14)
+	row.add_theme_constant_override("separation", 12)
 	card.add_child(row)
 
 	# 左侧菜谱信息区
@@ -476,23 +522,24 @@ func _build_recipe_card(entry: Dictionary) -> Control:
 	left_vbox.add_theme_constant_override("separation", 6)
 	row.add_child(left_vbox)
 
-	# 第一行：菜名 + 售价标签 + 营业加成胶囊
-	var title_row := HBoxContainer.new()
-	title_row.add_theme_constant_override("separation", 8)
+	# 第一行：菜名 + 售价标签 + 营业加成胶囊（自动换行，防窄屏挤压）
+	var title_row := HFlowContainer.new()
+	title_row.add_theme_constant_override("h_separation", 8)
+	title_row.add_theme_constant_override("v_separation", 4)
 	left_vbox.add_child(title_row)
 
 	var name_lbl := Label.new()
 	name_lbl.text = recipe_name
 	name_lbl.add_theme_color_override("font_color", StorybookUI.COL_INK)
-	name_lbl.add_theme_font_size_override("font_size", 24)
+	name_lbl.add_theme_font_size_override("font_size", 26)
 	title_row.add_child(name_lbl)
 
 	title_row.add_child(_make_pill("售价 %d" % price, Color("#FCEFD2"), StorybookUI.COL_INK, StorybookUI.COL_WOOD))
 
 	if bonus_pct > 0:
 		var pill_bg: Color = Color("#DFF3E6") if unlocked else Color("#FFE6D8")
-		var pill_bd: Color = StorybookUI.COL_MINT_DARK if unlocked else StorybookUI.COL_CORAL
-		var pill_fg: Color = Color("#24633D") if unlocked else StorybookUI.COL_CORAL_DARK
+		var pill_bd: Color = StorybookUI.COL_MINT_DARK if unlocked else StorybookUI.COL_CORAL_DARK
+		var pill_fg: Color = Color("#1F5A37") if unlocked else StorybookUI.COL_CORAL_DARK
 		title_row.add_child(_make_pill("+%d%%" % bonus_pct, pill_bg, pill_fg, pill_bd))
 	else:
 		title_row.add_child(_make_pill("初始招牌", Color("#EFE3CD"), StorybookUI.COL_INK_SOFT, StorybookUI.COL_WOOD))
@@ -503,14 +550,14 @@ func _build_recipe_card(entry: Dictionary) -> Control:
 		desc_lbl.text = desc_text
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		desc_lbl.add_theme_color_override("font_color", StorybookUI.COL_INK_SOFT)
-		desc_lbl.add_theme_font_size_override("font_size", 18)
+		desc_lbl.add_theme_font_size_override("font_size", 22)
 		left_vbox.add_child(desc_lbl)
 
-	# 第三行：状态或研发条件明细（店铺等级 + 小鱼干 + 食材库存）
+	# 第三行：状态或研发条件明细（自动换行）
 	if unlocked:
 		var status_lbl := Label.new()
 		status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		status_lbl.add_theme_font_size_override("font_size", 18)
+		status_lbl.add_theme_font_size_override("font_size", 22)
 		if is_featured:
 			status_lbl.text = "★ 当前「今日主打」：本店额外 +10% 营业倍率生效中！"
 			status_lbl.add_theme_color_override("font_color", StorybookUI.COL_GOLD_DARK)
@@ -519,8 +566,9 @@ func _build_recipe_card(entry: Dictionary) -> Control:
 			status_lbl.add_theme_color_override("font_color", StorybookUI.COL_MINT_DARK)
 		left_vbox.add_child(status_lbl)
 	else:
-		var req_row := HBoxContainer.new()
-		req_row.add_theme_constant_override("separation", 8)
+		var req_row := HFlowContainer.new()
+		req_row.add_theme_constant_override("h_separation", 6)
+		req_row.add_theme_constant_override("v_separation", 4)
 		left_vbox.add_child(req_row)
 
 		var cur_lv: int = GameManager.get_shop_level(shop_id) if GameManager != null else 1
@@ -541,23 +589,23 @@ func _build_recipe_card(entry: Dictionary) -> Control:
 			var item_ok: bool = cur_qty >= req_qty
 			req_row.add_child(_make_req_chip("%s %d/%d" % [item_name, cur_qty, req_qty], item_ok))
 
-	# 右侧操作按钮区
+	# 右侧操作按钮区（移动端舒适触控尺寸）
 	var right_vbox := VBoxContainer.new()
-	right_vbox.custom_minimum_size = Vector2(204.0, 0.0)
+	right_vbox.custom_minimum_size = Vector2(188.0, 0.0)
 	right_vbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	right_vbox.add_theme_constant_override("separation", 4)
+	right_vbox.add_theme_constant_override("separation", 6)
 	row.add_child(right_vbox)
 
 	var cta_btn := Button.new()
 	cta_btn.name = "ActionButton_%s" % recipe_id
-	cta_btn.custom_minimum_size = Vector2(204.0, 58.0)
-	cta_btn.add_theme_font_size_override("font_size", 20)
+	cta_btn.custom_minimum_size = Vector2(188.0, 76.0)
+	cta_btn.add_theme_font_size_override("font_size", 23)
 
 	if unlocked:
 		if is_featured:
-			cta_btn.text = "★ 今日主打 (+10%)"
+			cta_btn.text = "★ 今日主打"
 			cta_btn.disabled = true
-			StorybookUI.style_cta_button(cta_btn, "gold", 14)
+			StorybookUI.style_badge_button(cta_btn, StorybookUI.COL_GOLD, StorybookUI.COL_INK, StorybookUI.COL_INK, 14)
 		else:
 			cta_btn.text = "设为今日主打"
 			cta_btn.disabled = false
@@ -568,12 +616,12 @@ func _build_recipe_card(entry: Dictionary) -> Control:
 		if can_unlock:
 			cta_btn.text = "研发解锁"
 			cta_btn.disabled = false
-			cta_btn.icon = StorybookUI.load_icon(ICON_COIN_FISH, 26)
+			cta_btn.icon = StorybookUI.load_icon(ICON_COIN_FISH, 24)
 			StorybookUI.style_cta_button(cta_btn, "coral", 14)
 			cta_btn.pressed.connect(_on_research_pressed.bind(recipe_id))
 			right_vbox.add_child(cta_btn)
 		else:
-			cta_btn.text = "研发解锁"
+			cta_btn.text = "暂不可研发"
 			cta_btn.disabled = true
 			cta_btn.tooltip_text = missing_reason
 			StorybookUI.style_cta_button(cta_btn, "cream", 14)
@@ -585,7 +633,7 @@ func _build_recipe_card(entry: Dictionary) -> Control:
 				reason_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 				reason_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 				reason_lbl.add_theme_color_override("font_color", StorybookUI.COL_DANGER_DARK)
-				reason_lbl.add_theme_font_size_override("font_size", 16)
+				reason_lbl.add_theme_font_size_override("font_size", 20)
 				right_vbox.add_child(reason_lbl)
 
 	return card
@@ -596,20 +644,20 @@ func _make_pill(text_str: String, bg_col: Color, fg_col: Color, border_col: Colo
 	pill.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	pill.add_theme_stylebox_override(
 		"panel",
-		StorybookUI.make_panel_box(bg_col, border_col, 2, 11, 9.0, 3.0, 0)
+		StorybookUI.make_panel_box(bg_col, border_col, 2, 11, 8.0, 3.0, 0)
 	)
 	var lbl := Label.new()
 	lbl.text = text_str
 	lbl.add_theme_color_override("font_color", fg_col)
-	lbl.add_theme_font_size_override("font_size", 17)
+	lbl.add_theme_font_size_override("font_size", 20)
 	pill.add_child(lbl)
 	return pill
 
 
 func _make_req_chip(text_str: String, is_met: bool) -> PanelContainer:
 	var bg_col: Color = Color("#E4F5E9") if is_met else Color("#FDEAE6")
-	var bd_col: Color = StorybookUI.COL_MINT_DARK if is_met else StorybookUI.COL_DANGER
-	var fg_col: Color = Color("#24633D") if is_met else StorybookUI.COL_DANGER_DARK
+	var bd_col: Color = StorybookUI.COL_MINT_DARK if is_met else StorybookUI.COL_DANGER_DARK
+	var fg_col: Color = Color("#1F5A37") if is_met else StorybookUI.COL_DANGER_DARK
 	var prefix: String = "✓ " if is_met else "✗ "
 	return _make_pill(prefix + text_str, bg_col, fg_col, bd_col)
 
@@ -661,6 +709,12 @@ func _on_backdrop_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			accept_event()
+			_close_panel()
+	elif event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed:
+			accept_event()
 			_close_panel()
 
 

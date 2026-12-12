@@ -13,6 +13,7 @@ const KNOWN_MANIFEST_PATHS: Array[String] = [
 
 var _manifests_by_district: Dictionary = {} # district_id -> RefCounted manifest
 var _manifests_by_pack: Dictionary = {} # pack_id -> RefCounted manifest
+var _shop_features: Dictionary = {}
 var _registered_packs: Dictionary = {} # pack_id -> bool
 var _texture_paths: Dictionary = {} # asset_id -> res://...png
 var _texture_cache: Dictionary = {} # asset_id -> Texture2D
@@ -22,6 +23,16 @@ var _group_chat_lines: Dictionary = {} # animal_group -> Array[String]
 func _ready() -> void:
 	_discover_manifests()
 	sync_unlocked_packs()
+
+
+func reset_catalogs() -> void:
+	_registered_packs.clear()
+	_shop_features.clear()
+	_texture_paths.clear()
+	_texture_cache.clear()
+	_group_chat_lines.clear()
+	ResidentManager.species_catalog = MvpCatalog.get_all_species()
+	GameManager.building_catalog = MvpCatalog.get_all_buildings()
 
 
 func _discover_manifests() -> void:
@@ -122,9 +133,15 @@ func register_pack_for_district(district_id: String) -> bool:
 					typed_lines.append(line_str)
 			_group_chat_lines[key_str] = typed_lines
 
+	if manifest.has_method("get_shop_features"):
+		_shop_features.merge(manifest.call("get_shop_features"), true)
 	_registered_packs[pack_id] = true
 	pack_registered.emit(pack_id)
 	return true
+
+
+func shop_features(bid: String) -> Dictionary:
+	return _shop_features.get(bid, {})
 
 
 func unlock_dog_park() -> bool:
@@ -145,6 +162,9 @@ func unlock_district(district_id: String) -> bool:
 		register_pack_for_district(district_id)
 		return false
 
+	var rule := TownMapLayout.get_stage_def(district_id)
+	if QuestManager.get_mayor_rank_level() < int(rule.get("req_level", 1)):
+		return false
 	var cost: int = get_district_unlock_cost(district_id)
 	if not EconomyManager.spend_coins(cost):
 		return false

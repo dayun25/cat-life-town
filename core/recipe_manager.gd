@@ -248,7 +248,7 @@ func research_recipe(recipe_id: String) -> Dictionary:
 	if not req_item.is_empty() and req_qty > 0:
 		if InventoryManager == null or not InventoryManager.consume_item(req_item, req_qty):
 			if cost_coins > 0 and EconomyManager != null:
-				EconomyManager.add_coins(cost_coins)
+				EconomyManager.add_coins(cost_coins, "refund")
 			return {
 				"ok": false,
 				"reason": "食材不足",

@@ -108,6 +108,7 @@ const ITEM_CATALOG: Array[Dictionary] = [
 	},
 ]
 
+# 已接单时，自动营业不能抢走本局手动服务的食材。
 var capacity: int = DEFAULT_CAPACITY
 var stock: Dictionary = {} # item_id: String -> int
 
@@ -205,6 +206,26 @@ func consume_item(item_id: String, amount: int) -> bool:
 	return true
 
 
+func can_consume(costs: Dictionary) -> bool:
+	for key in costs:
+		if not _meta_by_id.has(key) or int(costs[key]) < 0 or get_count(key) < int(costs[key]):
+			return false
+	return true
+
+
+func consume_batch(costs: Dictionary) -> bool:
+	if not can_consume(costs):
+		return false
+	if costs.is_empty():
+		return true
+	for key in costs:
+		stock[key] -= int(costs[key])
+	if costs.has("fish_common"):
+		_sync_economy_fish(stock["fish_common"])
+	inventory_changed.emit()
+	return true
+
+
 func get_shop_required_item(building_id: String) -> String:
 	return str(SHOP_REQUIRED_ITEMS.get(building_id, ""))
 
@@ -288,11 +309,6 @@ func _on_economy_resources_changed(_coins: int, fish: int, _fame: int) -> void:
 		return
 	var clamped: int = clampi(fish, 0, capacity)
 	var prev: int = int(stock.get("fish_common", 0))
-	if clamped != fish and EconomyManager != null:
-		_syncing_fish = true
-		EconomyManager.fish = clamped
-		EconomyManager.resources_changed.emit(EconomyManager.coins, EconomyManager.fish, EconomyManager.fame)
-		_syncing_fish = false
 	if prev != clamped:
 		stock["fish_common"] = clamped
 		inventory_changed.emit()

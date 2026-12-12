@@ -12,9 +12,9 @@ config_version=5
 
 config/name="Cat Life Town"
 config/description="竖屏 2.5D 等距猫咪综合生活小镇经营手游"
-run/main_scene="res://world/town_world.tscn"
+run/main_scene="res://ui/harbor_title.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
-config/icon="res://icon.svg"
+config/icon="res://assets/ui/app_icon.png"
 
 [autoload]
 
@@ -54,5 +54,8 @@ pointing/emulate_touch_from_mouse=true
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+limits/opengl/max_renderable_lights=8
+limits/opengl/max_lights_per_object=4
+limits/opengl/max_decals=8
 textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(0.95, 0.92, 0.85, 1)
