@@ -2,17 +2,17 @@
 
 > 一款竖屏 2.5D 等距视角的猫咪综合生活小镇经营手游：48×48 六阶渐进海滨大世界自由建城养猫，微观进店亲手体验 6 种差异化玩法（“治愈店 + 快节奏店”混搭），并内置狗狗公园与卡皮巴拉温泉谷扩展包。
 
-## 下载安装包（三端离线独立版 + 国内加速）
+## 下载安装包
 
 👉 **[发布页（支持同源直链 + 国内多源自动测速优选）](https://dayun25.github.io/cat-life-town/)** · **[GitHub Releases 全部版本](https://github.com/dayun25/cat-life-town/releases)** · **[最新版直达（Latest）](https://github.com/dayun25/cat-life-town/releases/latest)**
 
-| 适用设备 | 最新版直链（`v1.0.0`） | 首次启动方式 |
+| 适用设备 | 版本与下载链接 | 首次启动方式 |
 | :--- | :--- | :--- |
-| **Android 手机** | [CatLifeTown-v1.0.0-Android.apk](https://github.com/dayun25/cat-life-town/releases/download/v1.0.0/CatLifeTown-v1.0.0-Android.apk) | 下载安装 APK（纯本地离线，自动存档，竖屏 9:16 原生触控） |
+| **Android 手机** | [CatLifeTown-v1.0.1-Android.apk](https://github.com/dayun25/cat-life-town/releases/download/v1.0.1/CatLifeTown-v1.0.1-Android.apk) | 下载安装 APK（纯本地离线，自动存档，竖屏 9:16 原生触控） |
 | **Windows 电脑** | [CatLifeTown-v1.0.0-Windows-x64.zip](https://github.com/dayun25/cat-life-town/releases/download/v1.0.0/CatLifeTown-v1.0.0-Windows-x64.zip) | 全部解压缩 → 双击 `CatLifeTown.exe` 即可游玩 |
 | **macOS 电脑（M 系列 / Intel 通用）** | [CatLifeTown-v1.0.0-macOS-Universal.zip](https://github.com/dayun25/cat-life-town/releases/download/v1.0.0/CatLifeTown-v1.0.0-macOS-Universal.zip) | 解压后右键 `首次点我启动猫咪生活小镇.command` 点「打开」，之后拖入应用程序随时秒开 |
 
-> 💡 **国内下载加速提示**：无法直连 GitHub 或下载偏慢时，直接打开 **[GitHub Pages 发布页](https://dayun25.github.io/cat-life-town/)**，页面会自动对「本站同源直链」「国内加速 1 (`ghfast.top`)」「国内加速 2 (`gh-proxy.com`)」并行测速并自动优选最快线路，也支持一键手动切换。如需接入自定义 OSS/CDN 加速源，可在仓库 `Settings → Secrets and variables → Actions → Variables` 中配置 `DOWNLOAD_MIRROR_BASE_URL` 或 `DOWNLOAD_MIRROR_PREFIXES`。
+**Android v1.0.1 安装提示**　原 v1.0.0 使用临时调试签名，无法直接覆盖安装。旧试玩应用可与正式版共存，存档独立。请保留旧应用，卸载会清除本地进度。手机网络较慢时，在[下载页](https://dayun25.github.io/cat-life-town/#android-download)选择分段下载，保持页面打开，校验完成后点保存。
 
 ## 当前已确认的核心决策
 
@@ -47,18 +47,14 @@
 ## 快速运行（Godot 4）
 
 1. 使用 **Godot 4.8+（Standard 版）** 导入本仓库根目录的 `project.godot`。
-2. 按 `F5` 运行主场景 `res://world/town_world.tscn`：
+2. 按 `F5` 从标题场景 `res://ui/harbor_title.tscn` 选择存档进入小镇：
    - **左键拖拽 / 单指拖屏**：平移 2.5D 小镇；**滚轮 / 双指捏合**：缩放视角；
    - **点底部建造按钮 → 点草地空位**：放置「鲜食猫饭馆」「蓬松洗护屋」「炙烤小鱼干摊」「猫爬架广场」；
    - **点「鲜食猫饭馆」**：完整治愈手作玩法（滑动切肉、拼配猫碗、长按挤猫条、摇铃看小猫呼噜炫饭/埋屎/猫薄荷翻肚皮）；
    - **点「炙烤小鱼干摊」**：完整 45 秒快节奏玩法（烤架熟度翻面、撒海苔出餐、拦截奶牛猫推盘子/大橘偷吃、店内升级 4 格烤架与自动翻鱼/自动出餐猫）；
    - **点「蓬松洗护屋」**：完整 ASMR 救助洗护玩法（打湿 → 揉搓满屏白泡泡 → 冲净泥点 → 吹成圆滚滚蓬松毛球抖毛 → 选免费领结/铃铛/小花瓣收编新猫上街散步！）；
-   - **自动存档**：建筑布局、小鱼干、鲜鱼、店铺等级与已收编猫咪自动保存在 `user://save_v1.json`。
+   - **自动存档**：建筑布局、小鱼干、鲜鱼、店铺等级与已收编猫咪自动保存在设备的三份独立存档中，第一档兼容 `user://save_v1.json`。
 
-### Android 真机打包（APK）
-1. 在 Godot 顶部菜单点 **`编辑器 → 管理导出模板 → 下载并安装`**（首次下载约 1.35 GB）。
-2. 在 **`项目 → 导出`** 中选择 `Android` 预设，点击 **`导出项目`** 即可输出 `build/cat-life-town-debug.apk` 安装到安卓手机。
+### Android 正式构建与开发交接
 
-## 换电脑继续讨论 / 开发指南
-
-在另一台电脑拉取本仓库后，直接让 AI 或团队成员先阅读 `README.md` 与 `docs/` 下全部文档，即可无缝衔接当前上下文，建议从 [04-开发路线图与待讨论清单](docs/04-roadmap-and-open-decisions.md) 的待确认项继续推进。
+[开发断点](CONTINUE.md)记录隔离回归与正式发布流程。使用正式包名 `com.catlifetown.game`，后续版本沿用同一证书。当前开发面向 Android，桌面下载保留在 v1.0.0。

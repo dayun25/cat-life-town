@@ -25,8 +25,8 @@ concurrency:
 
 jobs:
   build-and-deploy:
-    # Preview tags contain the previous page. Deploy the verified link from main.
-    if: github.event_name != 'release' || !github.event.release.prerelease
+    # The Pages environment accepts deployments from main only.
+    if: github.ref == 'refs/heads/main'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -63,12 +63,12 @@ jobs:
           # Mirror latest Release installers into _site/downloads/ so users who can open GitHub Pages
           # can download packages directly from the same domain without reaching github.com,
           # while also pre-building domestic acceleration proxy URLs (ghfast.top / gh-proxy.com / custom vars).
-          LATEST_JSON="$(gh api "repos/${{ github.repository }}/releases/latest" || true)"
+          LATEST_JSON="$(gh api "repos/${{ github.repository }}/releases/latest")"
           if [ -n "$LATEST_JSON" ]; then
             LATEST_TAG="$(printf '%s' "$LATEST_JSON" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("tag_name",""))')"
             if [ -n "$LATEST_TAG" ]; then
               echo "Mirroring release assets for $LATEST_TAG into _site/downloads/..."
-              gh release download "$LATEST_TAG" -R "${{ github.repository }}" --dir _site/downloads --clobber || true
+              gh release download "$LATEST_TAG" -R "${{ github.repository }}" --dir _site/downloads --clobber
 
               printf '%s' "$LATEST_JSON" > /tmp/latest_release.json
               python3 - /tmp/latest_release.json <<'PY'
@@ -137,10 +137,6 @@ jobs:
                   "download_count": a.get("download_count", 0),
               })
 
-          # Remove SHA256SUMS.txt from downloads folder if present (checksums are already embedded in manifest.json)
-          sums_file = dl_dir / "SHA256SUMS.txt"
-          if sums_file.is_file():
-              sums_file.unlink()
 
           out = {
               "tag_name": rel.get("tag_name", ""),
@@ -160,19 +156,36 @@ jobs:
           ls -lh _site/downloads/ || true
           du -sh _site
 
-      - name: Mirror the signed Android preview alongside stable downloads
+      - name: Verify the Android release and configure segmented downloads
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPECTED_SIGNER: ${{ vars.ANDROID_SIGNER_SHA256 }}
         run: |
           set -euo pipefail
-          # Keep the previous URL available for cached pages and ongoing downloads.
-          apk=CatLifeTown-1.0-preview.4-Android.apk
-          gh release download android-preview-4 --pattern "$apk" --dir _site/downloads
-          echo "64df8c39851ef8a5ab7100953b4a8b751056626b9c448be5710f87214a4ed76d  _site/downloads/$apk" | sha256sum --check
-          apk=CatLifeTown-1.0-preview.5-Android.apk
-          gh release download android-preview-5 --pattern "$apk" --dir _site/downloads
-          echo "775361cce76238761b18696d6762d99ac347af2752ab8719da5d791c3fd7312a  _site/downloads/$apk" | sha256sum --check
-          grep -Fq "./downloads/$apk" _site/index.html
+          cd _site/downloads
+          sha256sum -c SHA256SUMS.txt
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, re
+          path = pathlib.Path
+          release = json.loads(path("release-manifest.json").read_text())
+          tag = release["tag"]
+          apk = release["android"]
+          assert re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", tag)
+          assert tag == json.loads(path("manifest.json").read_text())["tag_name"]
+          assert apk["name"] == f"CatLifeTown-{tag}-Android.apk"
+          assert apk["package"] == "com.catlifetown.game" and apk["version"] == tag[1:]
+          assert apk["signer_sha256"] == os.environ["EXPECTED_SIGNER"].lower().replace(":", "")
+          data = path(apk["name"]).read_bytes()
+          assert len(data) == apk["size"] and hashlib.sha256(data).hexdigest() == apk["sha256"]
+          page = path("../index.html")
+          html = page.read_text(encoding="utf8").replace("v1.0.1", tag)
+          marker = 'data-bytes="" data-sha=""'
+          assert html.count(marker) == 1
+          html = html.replace(marker, 'data-bytes="{size}" data-sha="{sha256}"'.format(**apk))
+          page.write_text(html, encoding="utf8")
+          PY
+          # Desktop builds remain at their last published version.
+          gh release download v1.0.0 -R "$GITHUB_REPOSITORY" --pattern '*.zip' --clobber
 
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v5

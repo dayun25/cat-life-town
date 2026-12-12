@@ -133,24 +133,24 @@
     }
     .hero-desc { margin: 0 0 26px; font-size: 15.5px; color: var(--ink-secondary); max-width: 560px; }
     .hero-cta-group { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
-    .preview-download {
+    .android-download {
       display: flex; align-items: center; flex-wrap: wrap; gap: 16px;
       padding: 20px; margin-bottom: 24px; scroll-margin-top: 96px;
       border: 2px solid var(--ink); border-radius: 20px; background: #fff1cf;
     }
-    .preview-download div { flex: 1 1 310px; }
-    .preview-download h3 { margin: 0 0 4px; font-size: 20px; }
-    .preview-download p { margin: 0; font-size: 14px; color: var(--ink-secondary); }
-    .preview-download .preview-actions { display: flex; flex-wrap: wrap; gap: 12px; flex: 1 1 100%; }
-    .preview-download .preview-status { flex: 1 1 100%; }
-    .preview-download progress { width: 100%; accent-color: var(--accent); }
-    .preview-download .preview-links { display: flex; gap: 10px 18px; flex-wrap: wrap; flex: 1 1 100%; }
-    .preview-links a { text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+    .android-download div { flex: 1 1 310px; }
+    .android-download h3 { margin: 0 0 4px; font-size: 20px; }
+    .android-download p { margin: 0; font-size: 14px; color: var(--ink-secondary); }
+    .android-download .android-actions { display: flex; flex-wrap: wrap; gap: 12px; flex: 1 1 100%; }
+    .android-download .android-status { flex: 1 1 100%; }
+    .android-download progress { width: 100%; accent-color: var(--accent); }
+    .android-download .android-links { display: flex; gap: 10px 18px; flex-wrap: wrap; flex: 1 1 100%; }
+    .android-links a { text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
     @media (max-width: 520px) {
-      .preview-actions .btn { width: 100%; }
+      .android-actions .btn { width: 100%; }
       .header-actions .btn-ghost, .brand .version-pill { display: none; }
       .brand { white-space: nowrap; font-size: 15px; }
-      .preview-download h3 { font-size: 17px; }
+      .android-download h3 { font-size: 17px; }
     }
     .hero-meta-row {
       display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
@@ -274,7 +274,7 @@
     .mirror-reprobe-btn:hover { border-color: var(--accent); color: var(--accent-hover); }
 
     /* ---------- Download Grid ---------- */
-    .download-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+    .download-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
     .dl-card {
       position: relative; display: flex; flex-direction: column;
       background: var(--surface); border: 2px solid var(--border); border-radius: var(--radius-lg);
@@ -471,7 +471,7 @@
       <a href="#top" class="brand">
         <img class="brand-avatar" src="./assets/textures/species/cat_orange.png" alt="猫咪生活小镇" width="38" height="38" />
         <span>猫咪生活小镇</span>
-        <span class="version-pill" id="header-version">v1.0.0</span>
+        <span class="version-pill" id="header-version">v1.0.1</span>
       </a>
 
       <nav class="nav-links" aria-label="主导航">
@@ -511,7 +511,6 @@
           </p>
 
           <div class="hero-cta-group">
-            <a class="btn btn-secondary btn-lg" href="#android-preview">Android 新版试玩</a>
             <a class="btn btn-primary btn-lg" id="hero-primary-dl" href="#download">
               <span id="hero-primary-label">立即获取最新版安装包</span>
             </a>
@@ -521,7 +520,7 @@
           <div class="hero-meta-row">
             <span id="hero-detected-os">正在识别当前设备…</span>
             <span>·</span>
-            <span id="hero-version-meta">最新版本 v1.0.0</span>
+            <span id="hero-version-meta">最新版本 v1.0.1</span>
             <span>·</span>
             <span>Godot 4.8 · 纯离线本地存档</span>
           </div>
@@ -598,23 +597,24 @@
           </div>
         </div>
 
-        <article class="preview-download" id="android-preview">
+        <article class="android-download" id="android-download">
           <div>
-            <h3>Android 试玩版 5 · 1.0-preview.5</h3>
-            <p>新增水面流光，改善夜间店名显示，修复分店派驻和烧烤扣料。已装试玩版 4 可直接覆盖安装，请勿先卸载。</p>
+            <h3>Android 正式版 v1.0.1</h3>
+            <p>新增水面流光，改善夜间店名显示，修复分店派驻和烧烤扣料。<br><strong>旧版用户请注意</strong>　v1.0.0 的签名不同，无法直接覆盖。旧试玩版可共存，存档不互通。请保留旧应用，卸载会清除本地进度。</p>
           </div>
-          <div class="preview-actions">
-            <button type="button" class="btn btn-primary" id="preview-parallel" style="display:none">分段下载试玩 APK · 78 MiB</button>
-            <a class="btn btn-secondary" id="preview-file" download="CatLifeTown-1.0-preview.5-Android.apk" href="./downloads/CatLifeTown-1.0-preview.5-Android.apk">本站直接下载</a>
+          <div class="android-actions">
+            <button type="button" class="btn btn-primary" id="android-parallel" style="display:none">分段下载 APK</button>
+            <a class="btn btn-secondary" id="android-file" data-bytes="" data-sha="" download="CatLifeTown-v1.0.1-Android.apk" href="./downloads/CatLifeTown-v1.0.1-Android.apk">本站直接下载</a>
           </div>
-          <div class="preview-status">
-            <progress id="preview-progress" hidden aria-label="试玩包下载进度"></progress>
-            <p id="preview-message" role="status">直接下载较慢时，可选择其他线路下载同一试玩包。</p>
+          <div class="android-status">
+            <progress id="android-progress" hidden aria-label="安装包下载进度"></progress>
+            <p id="android-message" role="status">直接下载较慢时，可选择其他线路下载同一安装包。</p>
           </div>
-          <p class="preview-links">
-            <a href="https://github.com/dayun25/cat-life-town/releases/download/android-preview-5/CatLifeTown-1.0-preview.5-Android.apk">GitHub 原站</a>
-            <a href="https://ghfast.top/https://github.com/dayun25/cat-life-town/releases/download/android-preview-5/CatLifeTown-1.0-preview.5-Android.apk" rel="noreferrer">ghfast 第三方镜像</a>
-            <a href="https://github.com/dayun25/cat-life-town/releases/tag/android-preview-5">版本说明与校验值</a>
+          <p class="android-links">
+            <a id="android-source" href="./downloads/CatLifeTown-v1.0.1-Android.apk">按下方线路下载</a>
+            <a href="https://github.com/dayun25/cat-life-town/releases/download/v1.0.1/CatLifeTown-v1.0.1-Android.apk">GitHub 原站</a>
+            <a href="https://ghfast.top/https://github.com/dayun25/cat-life-town/releases/download/v1.0.1/CatLifeTown-v1.0.1-Android.apk" rel="noreferrer">ghfast 第三方镜像</a>
+            <a href="https://github.com/dayun25/cat-life-town/releases/tag/v1.0.1">版本说明与校验值</a>
           </p>
         </article>
 
@@ -636,31 +636,8 @@
           </div>
         </div>
 
-        <!-- 3 Platform Cards -->
+        <!-- Desktop downloads retain their own last published version. -->
         <div class="download-grid">
-          <article class="dl-card" data-platform="android">
-            <div class="dl-icon-wrap" aria-hidden="true">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="5" y="2" width="14" height="20" rx="2" ry="2" />
-                <line x1="12" y1="18" x2="12.01" y2="18" />
-              </svg>
-            </div>
-            <h3 class="dl-title">Android 手机版</h3>
-            <p class="dl-subtitle">ARM64 + ARMv7 通用 APK · 竖屏单手畅玩</p>
-            <div class="dl-specs">
-              <span class="spec-chip" data-field="version">v1.0.0</span>
-              <span class="spec-chip" data-field="size">构建后同步</span>
-              <span class="spec-chip">Android 8.0+</span>
-            </div>
-            <p class="dl-note">
-              专为竖屏 9:16 全面屏/挖孔屏优化：单指惯性拖屏、双指中点捏合缩放、滑动切肉、揉搓泡泡与抛竿震动反馈。
-            </p>
-            <div class="dl-actions">
-              <a class="btn btn-primary" data-field="url" href="https://github.com/dayun25/cat-life-town/releases/latest">下载 Android APK</a>
-              <button class="sha-btn" data-field="sha" data-sha="" type="button" style="visibility:hidden;">复制 SHA-256 校验值</button>
-            </div>
-          </article>
-
           <article class="dl-card" data-platform="windows">
             <div class="dl-icon-wrap" aria-hidden="true">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -967,6 +944,20 @@
 
       const FALLBACK_RELEASES = [
         {
+          tag_name: "v1.0.1",
+          name: "猫咪生活小镇 v1.0.1 · Android",
+          published_at: "2026-12-12T00:00:00Z",
+          html_url: `https://github.com/${REPO}/releases/tag/v1.0.1`,
+          highlights: ["海港标题与三档存档，改进六店触控、夜间灯光、分店派驻和原料结算。"],
+          assets: [{
+            name: "CatLifeTown-v1.0.1-Android.apk",
+            size: Number(document.getElementById("android-file").dataset.bytes),
+            digest: document.getElementById("android-file").dataset.sha,
+            mirror_url: "./downloads/CatLifeTown-v1.0.1-Android.apk",
+            browser_download_url: `https://github.com/${REPO}/releases/download/v1.0.1/CatLifeTown-v1.0.1-Android.apk`
+          }]
+        },
+        {
           tag_name: "v1.0.0",
           name: "猫咪生活小镇 v1.0.0（48×48 六阶大世界 · 三端正式版）",
           published_at: "2026-12-12T00:00:00Z",
@@ -1046,20 +1037,23 @@
         ta.remove();
       }
 
-      // Keep the preview separate from the stable release and its mirror selector.
-      function setupPreviewDownload() {
-        const direct = document.getElementById("preview-file");
-        const button = document.getElementById("preview-parallel");
-        const message = document.getElementById("preview-message");
-        const progress = document.getElementById("preview-progress");
-        const size = 81815799;
-        const expected = "775361cce76238761b18696d6762d99ac347af2752ab8719da5d791c3fd7312a";
+      // Fetch ranges only from Pages. Cross-origin mirrors may reject Range or CORS.
+      function setupAndroidDownload() {
+        const direct = document.getElementById("android-file");
+        const button = document.getElementById("android-parallel");
+        const message = document.getElementById("android-message");
+        const progress = document.getElementById("android-progress");
+        const size = Number(direct.dataset.bytes);
+        const expected = direct.dataset.sha;
         const block = 1024 * 1024;
         const parts = new Array(Math.ceil(size / block));
         let loaded = 0, running = false, savedUrl;
         direct.addEventListener("click", () => {
           if (!running) message.textContent = "请在浏览器的下载列表查看进度。若速度很慢，可暂停原任务后换一条线路。";
         });
+        if (!size || !/^[a-f0-9]{64}$/.test(expected)) return;
+        const total = (size / 1048576).toFixed(1);
+        button.textContent = `分段下载 APK · ${total} MiB`;
         if (!window.crypto?.subtle || !window.AbortController || !window.fetch) return;
         button.style.display = "";
         message.textContent = "网络慢时可用分段下载。请保持本页打开，完成校验后点保存。";
@@ -1085,7 +1079,7 @@
             parts[index] = bytes;
             loaded += bytes.byteLength;
             progress.value = loaded;
-            message.textContent = `已下载 ${(loaded / 1048576).toFixed(1)} / 78 MiB，请保持页面打开。`;
+            message.textContent = `已下载 ${(loaded / 1048576).toFixed(1)} / ${total} MiB，请保持页面打开。`;
             return true;
           } catch {
             return false;
@@ -1127,11 +1121,11 @@
             const apk = new Blob(parts, { type: "application/vnd.android.package-archive" });
             const hash = await crypto.subtle.digest("SHA-256", await apk.arrayBuffer());
             const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
-            if (digest !== expected) throw Error("Preview checksum mismatch");
+            if (digest !== expected) throw Error("APK checksum mismatch");
             savedUrl = URL.createObjectURL(apk);
             parts.fill(null);
             message.textContent = "SHA-256 校验通过。请点保存，将安装包存到手机。";
-            button.textContent = "保存试玩 APK";
+            button.textContent = "保存 APK";
           } catch {
             parts.fill(null);
             loaded = progress.value = 0;
@@ -1143,7 +1137,7 @@
           }
         });
       }
-      setupPreviewDownload();
+      setupAndroidDownload();
 
       // Interactive Hero Stage
       const stageEl = document.getElementById("town-stage");
@@ -1388,11 +1382,16 @@
         document.getElementById("hero-version-meta").textContent = `最新版本 ${tag}`;
 
         const assets = latestRelease.assets || [];
+        const desktop = FALLBACK_RELEASES.find(r => r.tag_name === "v1.0.0");
         const matched = {
           android: assets.find((a) => /\.apk$/i.test(a.name)),
           windows: assets.find((a) => /windows/i.test(a.name) && /\.(zip|exe)$/i.test(a.name)),
           macos: assets.find((a) => /mac/i.test(a.name) && /\.zip$/i.test(a.name))
         };
+
+        for (const os of ["windows", "macos"]) {
+          if (!matched[os]) matched[os] = desktop.assets.find(a => a.name.toLowerCase().includes(os));
+        }
 
         const osLabels = {
           android: { hero: "下载 Android APK", detect: "已检测到 Android 手机" },
@@ -1424,7 +1423,7 @@
               urlEl.href = bestUrl;
               urlEl.setAttribute("download", asset.name || "");
             }
-            if (verEl) verEl.textContent = tag;
+            if (verEl) verEl.textContent = assets.includes(asset) ? tag : desktop.tag_name;
             if (sizeEl) sizeEl.textContent = formatMB(asset.size);
             const sha = stripShaPrefix(asset.digest);
             if (shaEl && sha) {
@@ -1435,6 +1434,7 @@
           }
         });
 
+        if (matched.android) document.getElementById("android-source").href = resolveDownloadUrl(matched.android);
         const heroBtn = document.getElementById("hero-primary-dl");
         const heroLabel = document.getElementById("hero-primary-label");
         const heroDetect = document.getElementById("hero-detected-os");
@@ -1446,6 +1446,10 @@
           heroBtn.setAttribute("download", chosenAsset.name || "");
           const sizeText = chosenAsset.size > 0 ? ` (${formatMB(chosenAsset.size)})` : "";
           heroLabel.textContent = `${labelInfo.hero}${sizeText}`;
+          if (detectedOs === "android") {
+            heroBtn.href = "#android-download";
+            heroBtn.removeAttribute("download");
+          }
         }
 
         const guideTab = document.querySelector(`.guide-tab[data-tab="${detectedOs}"]`);
@@ -1545,7 +1549,7 @@
           if (mirrorRes.status === "fulfilled" && mirrorRes.value && mirrorRes.value.tag_name) incoming.push(mirrorRes.value);
           if (latestRes.status === "fulfilled" && latestRes.value && latestRes.value.tag_name && !latestRes.value.draft) incoming.push(latestRes.value);
           if (listRes.status === "fulfilled" && Array.isArray(listRes.value)) {
-            for (const rel of listRes.value) if (rel && rel.tag_name && !rel.draft) incoming.push(rel);
+            for (const rel of listRes.value) if (rel && rel.tag_name && !rel.draft && !rel.prerelease) incoming.push(rel);
           }
           if (!incoming.length) return;
 
