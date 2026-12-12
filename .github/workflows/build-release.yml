@@ -34,6 +34,7 @@ jobs:
     env:
       TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.release_tag }}
       ANDROID_SIGNER_SHA256: ${{ vars.ANDROID_SIGNER_SHA256 }}
+      SIGN_LOCALLY: ${{ vars.ANDROID_SIGNING_MODE == 'local' }}
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
       code: ${{ steps.meta.outputs.code }}
@@ -59,7 +60,10 @@ jobs:
           if git show-ref --verify --quiet "refs/tags/$TAG"; then
             test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$(git rev-parse HEAD)"
           fi
-          if [[ "$HAS_KEY:$HAS_ALIAS:$HAS_PASSWORD" != true:true:true || ! "${ANDROID_SIGNER_SHA256//:/}" =~ ^[a-fA-F0-9]{64}$ ]]; then
+          if [[ "$SIGN_LOCALLY" == true ]]; then
+            [[ "${ANDROID_SIGNER_SHA256//:/}" =~ ^[a-fA-F0-9]{64}$ ]]
+            echo "Local signing enabled. Only an unsigned artifact will be produced."
+          elif [[ "$HAS_KEY:$HAS_ALIAS:$HAS_PASSWORD" != true:true:true || ! "${ANDROID_SIGNER_SHA256//:/}" =~ ^[a-fA-F0-9]{64}$ ]]; then
             echo "::error::Configure the fixed Android release keystore, alias, password and ANDROID_SIGNER_SHA256 repository variable."
             exit 1
           fi
@@ -73,18 +77,38 @@ jobs:
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.1.0" "platforms;android-36" "platform-tools"'
       - name: Export unsigned Android release (--export-release)
         run: python scripts/release.py export
+      - name: Prepare APK for local signing
+        if: env.SIGN_LOCALLY == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p unsigned
+          "$ANDROID_HOME/build-tools/36.1.0/zipalign" -P 16 -f 4 "$RUNNER_TEMP/unsigned.apk" unsigned/aligned.apk
+          (cd unsigned && sha256sum aligned.apk > SHA256SUMS.txt)
+          python scripts/release.py meta > unsigned/version.txt
+          echo "commit=$GITHUB_SHA" >> unsigned/version.txt
+          echo "signer=$ANDROID_SIGNER_SHA256" >> unsigned/version.txt
+      - uses: actions/upload-artifact@v4
+        if: env.SIGN_LOCALLY == 'true'
+        with:
+          name: unsigned-${{ steps.meta.outputs.artifact }}
+          path: unsigned/
+          retention-days: 3
+          if-no-files-found: error
       - name: Align and sign using the fixed release keystore
+        if: env.SIGN_LOCALLY != 'true'
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_USER: ${{ secrets.ANDROID_KEYSTORE_USER }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: python scripts/release.py sign
       - name: Verify pinned signer, version, package, alignment and SHA-256
+        if: env.SIGN_LOCALLY != 'true'
         run: |
           set -euo pipefail
           python scripts/release.py manifest
           (cd dist && sha256sum -c SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
+        if: env.SIGN_LOCALLY != 'true'
         with:
           name: ${{ steps.meta.outputs.artifact }}
           path: |
@@ -95,7 +119,7 @@ jobs:
 
   publish:
     needs: android
-    if: github.event_name == 'push' || inputs.publish_release == true
+    if: vars.ANDROID_SIGNING_MODE != 'local' && (github.event_name == 'push' || inputs.publish_release == true)
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -120,7 +144,7 @@ jobs:
           test -s "$apk"
           jq -e --arg tag "$TAG" --arg sha "$GITHUB_SHA" --arg code "$CODE" \
             '.tag == $tag and .commit == $sha and .android.version_code == ($code | tonumber)' release-manifest.json
-          latest="$(gh release list --limit 1 --exclude-drafts --json tagName --jq '.[0].tagName // empty')"
+          latest="$(gh release list --limit 1 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[0].tagName // empty')"
           if [[ -n "$latest" ]]; then
             assets="$(gh release view "$latest" --json assets --jq '.assets[].name')"
             if grep -Fxq 'release-manifest.json' <<< "$assets"; then
