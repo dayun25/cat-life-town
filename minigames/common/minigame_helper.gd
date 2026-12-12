@@ -364,3 +364,17 @@ static func get_stage_font(ctrl: Control) -> Font:
 static func play_sfx_safe(sfx_key: String, volume_db: float = -2.0, pitch_jitter: float = 0.05, min_interval_sec: float = 0.0) -> void:
 	if AudioManager != null and AudioManager.has_method("play_sfx"):
 		AudioManager.play_sfx(sfx_key, volume_db, pitch_jitter, min_interval_sec)
+
+
+## 后台或失焦时向节点树内所有 BaseButton 发送 NOTIFICATION_SCROLL_BEGIN 取消按住手势，
+## 维持开关状态与键盘焦点，防止恢复前台后旧松手误触 pressed/toggled。
+static func cancel_held_buttons(root: Node) -> void:
+	if root == null or not is_instance_valid(root):
+		return
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		if node is BaseButton:
+			(node as BaseButton).notification(Control.NOTIFICATION_SCROLL_BEGIN)
+		for child in node.get_children():
+			stack.append(child)

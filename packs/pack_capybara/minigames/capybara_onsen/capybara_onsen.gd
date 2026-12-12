@@ -37,6 +37,8 @@ var _best_streak: int = 0
 var _total_coins: int = 0
 var _featured_premium := 0
 var _need_spawn_cd: float = 0.0
+var _app_paused: bool = false
+var _window_unfocused: bool = false
 
 @onready var _back_btn: Button = $RootVBox/TopBar/BackBtn
 @onready var _title_label: Label = $RootVBox/TopBar/TitleLabel
@@ -121,8 +123,26 @@ func _init_capybaras() -> void:
 		_capybaras[1]["name"] = str(_vip_persona.get("name", "VIP贵宾"))
 
 
+func _is_suspended() -> bool:
+	return _app_paused or _window_unfocused
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+			MiniGameHelper.cancel_held_buttons(self)
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_window_unfocused = true
+			MiniGameHelper.cancel_held_buttons(self)
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_window_unfocused = false
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if _is_finished:
+	if _is_finished or _is_suspended():
 		return
 	if event.is_action_pressed("ui_cancel"):
 		accept_event()
@@ -150,7 +170,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	if _is_finished:
+	if _is_finished or _is_suspended():
 		return
 
 	if _photo_taking:

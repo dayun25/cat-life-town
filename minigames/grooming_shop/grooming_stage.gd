@@ -29,6 +29,8 @@ var _petals: Array[Dictionary] = [] # { pos: Vector2, vel: Vector2, life: float,
 var _is_dragging: bool = false
 var _active_touch_idx: int = -1
 var _key_sweeping: bool = false
+var _app_paused: bool = false
+var _window_unfocused: bool = false
 var _pointer_pos: Vector2 = Vector2.ZERO
 var _anim_t: float = 0.0
 var _shake_timer: float = 0.0
@@ -61,11 +63,26 @@ func _get_species_tex(sp_id: String) -> Texture2D:
 	return t
 
 
+func _is_suspended() -> bool:
+	return _app_paused or _window_unfocused
+
+
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
-		_is_dragging = false
-		_active_touch_idx = -1
-		_key_sweeping = false
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+			_is_dragging = false
+			_active_touch_idx = -1
+			_key_sweeping = false
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_window_unfocused = true
+			_is_dragging = false
+			_active_touch_idx = -1
+			_key_sweeping = false
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_window_unfocused = false
 
 
 func setup_stray(s_data: SpeciesData) -> void:
@@ -136,6 +153,8 @@ func _get_spot_world_pos(spot: Dictionary) -> Vector2:
 
 
 func _process(delta: float) -> void:
+	if _is_suspended():
+		return
 	_anim_t += delta
 	if _vibe_cd > 0.0:
 		_vibe_cd -= delta
@@ -196,7 +215,7 @@ func _find_next_uncleaned_pos() -> Vector2:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if MiniGameHelper.is_emulated_mouse(event):
+	if _is_suspended() or MiniGameHelper.is_emulated_mouse(event):
 		return
 	if current_stage == Stage.ACCESSORY or current_stage == Stage.DONE:
 		return
@@ -225,9 +244,7 @@ func _gui_input(event: InputEvent) -> void:
 			_is_dragging = false
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
-		if _active_touch_idx == -1 or d.index == _active_touch_idx:
-			_active_touch_idx = d.index
-			_is_dragging = true
+		if _is_dragging and d.index == _active_touch_idx:
 			_pointer_pos = d.position
 			_apply_tool_at(d.position, 0.05)
 

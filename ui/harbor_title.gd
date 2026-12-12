@@ -10,6 +10,13 @@ var _header: VBoxContainer
 var _cover: TextureRect
 var _modal: Control
 var _loading := false
+var _pending_enter := false
+var _app_paused := false
+var _window_unfocused := false
+
+
+func _is_suspended() -> bool:
+	return _app_paused or _window_unfocused
 
 
 func _ready() -> void:
@@ -166,7 +173,7 @@ func _license() -> void:
 
 
 func _enter() -> void:
-	if _loading or is_instance_valid(_modal):
+	if _loading or _is_suspended() or is_instance_valid(_modal):
 		return
 	SaveManager.load_game()
 	if SaveManager.write_blocked:
@@ -175,10 +182,26 @@ func _enter() -> void:
 		modal.button("换一个小镇", _slots)
 		return
 	_loading = true
+	_pending_enter = false
 	_start.disabled = true
 	_start.text = "正沿着海风回家…"
 	AudioManager.play_sfx("ui_click")
 	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	if _is_suspended():
+		_pending_enter = true
+		return
+	_complete_enter()
+
+
+func _complete_enter() -> void:
+	if not is_inside_tree():
+		return
+	if _is_suspended():
+		_pending_enter = true
+		return
+	_pending_enter = false
 	var world := load(WORLD) as PackedScene
 	var tree := get_tree()
 	if not world or tree.change_scene_to_packed(world) != OK:
@@ -191,13 +214,43 @@ func _enter() -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	if _app_paused or _window_unfocused:
+		return
 	if event.is_action_pressed("ui_cancel"):
 		_back()
 
 
+func _cancel_held_buttons() -> void:
+	var stack: Array[Node] = [self]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		if node is BaseButton:
+			(node as BaseButton).notification(Control.NOTIFICATION_SCROLL_BEGIN)
+		for child in node.get_children():
+			stack.append(child)
+
+
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_inside_tree():
-		_back()
+	match what:
+		NOTIFICATION_WM_GO_BACK_REQUEST:
+			if is_inside_tree() and not _app_paused and not _window_unfocused:
+				_back()
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+			_cancel_held_buttons()
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_window_unfocused = true
+			_cancel_held_buttons()
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+			if not _is_suspended() and _pending_enter:
+				_pending_enter = false
+				_complete_enter.call_deferred()
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_window_unfocused = false
+			if not _is_suspended() and _pending_enter:
+				_pending_enter = false
+				_complete_enter.call_deferred()
 
 
 func _back() -> void:

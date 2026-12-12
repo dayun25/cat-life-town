@@ -24,7 +24,6 @@ var _first_stray: Node2D
 var _idle_elapsed := 0.0
 var _day_today := ""
 var _checkin := false
-var _suspended := 0
 
 
 func setup(world: Node) -> void:
@@ -293,6 +292,8 @@ func _process(delta: float) -> void:
 	elif _checkin:
 		_checkin = false
 		_welcome_back()
+	elif town.has_pending_offline():
+		town.show_pending_offline()
 	elif _reminder != "":
 		GameManager.show_toast(_reminder)
 		_reminder = ""
@@ -610,20 +611,3 @@ func _welcome_back() -> void:
 	)
 	SaveManager.story["last_visit"] = _day_today
 	_save()
-
-
-func _notification(what: int) -> void:
-	if not is_instance_valid(town) or not is_inside_tree():
-		return
-	if what == NOTIFICATION_APPLICATION_PAUSED:
-		_suspended = int(Time.get_unix_time_from_system())
-	elif what == NOTIFICATION_APPLICATION_RESUMED and _suspended > 0:
-		var started := _suspended
-		_suspended = 0
-		var elapsed := maxi(0, int(Time.get_unix_time_from_system()) - started)
-		if elapsed > 0 and not SaveManager.write_blocked:
-			GameManager.apply_runtime_dict(GameManager.runtime_to_dict(), elapsed)
-			town._sync_all_shortage_badges()
-			if elapsed >= 60:
-				town._check_and_show_offline_earnings(started)
-				_save()

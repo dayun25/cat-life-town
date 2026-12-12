@@ -49,6 +49,8 @@ var _ambient_fish: Array[Dictionary] = [] # { x_n: float, y_n: float, speed: flo
 var _is_holding: bool = false
 var _active_touch_idx: int = -1
 var _last_tap_msec: int = 0
+var _app_paused: bool = false
+var _window_unfocused: bool = false
 var _splash_cd: float = 0.0
 var _ripple_cd: float = 0.0
 var _tex_cache: Dictionary = {}
@@ -134,12 +136,28 @@ func _get_species_tex(sp_id: String) -> Texture2D:
 	return t
 
 
+func _is_suspended() -> bool:
+	return _app_paused or _window_unfocused
+
+
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
-		_active_touch_idx = -1
-		if _is_holding:
-			_is_holding = false
-			stage_hold_changed.emit(false)
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+			_active_touch_idx = -1
+			if _is_holding:
+				_is_holding = false
+				stage_hold_changed.emit(false)
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_window_unfocused = true
+			_active_touch_idx = -1
+			if _is_holding:
+				_is_holding = false
+				stage_hold_changed.emit(false)
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_window_unfocused = false
 
 
 func setup_angler(species_id: String) -> void:
@@ -234,6 +252,8 @@ func show_catch_visual(catch_id: String) -> void:
 
 
 func _process(delta: float) -> void:
+	if _is_suspended():
+		return
 	_anim_t += delta
 	if _splash_cd > 0.0:
 		_splash_cd -= delta
@@ -305,7 +325,7 @@ func _process(delta: float) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if MiniGameHelper.is_emulated_mouse(event):
+	if _is_suspended() or MiniGameHelper.is_emulated_mouse(event):
 		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton

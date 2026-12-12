@@ -58,6 +58,8 @@ var _total_coins: int = 0
 var _glaze_cd: float = 0.0
 var _flip_cd: float = 0.0
 var _rhythm_t: float = 0.0
+var _app_paused: bool = false
+var _window_unfocused: bool = false
 
 @onready var _back_btn: Button = $RootVBox/TopBar/BackBtn
 @onready var _title_label: Label = $RootVBox/TopBar/TitleLabel
@@ -177,14 +179,32 @@ func _pick_recipe_for_slot(slot_idx: int) -> String:
 	return _unlocked_recipe_ids[idx]
 
 
+func _is_suspended() -> bool:
+	return _app_paused or _window_unfocused
+
+
+func _clear_transient_inputs() -> void:
+	_holding_fan = false
+	_key_fanning = false
+	MiniGameHelper.cancel_held_buttons(self)
+
+
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
-		_holding_fan = false
-		_key_fanning = false
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+			_clear_transient_inputs()
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_window_unfocused = true
+			_clear_transient_inputs()
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_window_unfocused = false
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _is_finished:
+	if _is_finished or _is_suspended():
 		return
 	if event.is_action_pressed("ui_cancel"):
 		accept_event()
@@ -216,7 +236,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	if _is_finished:
+	if _is_finished or _is_suspended():
 		return
 
 	# P2-06：第 3 根大骨头庆祝节拍（0.65s 后自动结算，不再被瞬间 queue_free！）
@@ -270,7 +290,7 @@ func _trigger_fan_burst() -> void:
 
 
 func _on_fan_down() -> void:
-	if not _running or _celebrating:
+	if not _running or _celebrating or _is_suspended():
 		return
 	_holding_fan = true
 	_trigger_fan_burst()

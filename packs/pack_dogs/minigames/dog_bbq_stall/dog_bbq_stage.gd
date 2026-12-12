@@ -24,6 +24,20 @@ var _flip_timer: float = 0.0
 var _serve_flash: Array[float] = [0.0, 0.0, 0.0]
 var _pop_texts: Array[Dictionary] = []
 var _tex_cache: Dictionary = {}
+var _app_paused: bool = false
+var _window_unfocused: bool = false
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_window_unfocused = true
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_window_unfocused = false
 
 
 func _get_species_tex(sp_id: String) -> Texture2D:
@@ -72,6 +86,8 @@ func trigger_serve_celebration(idx: int, popup: String = "") -> void:
 
 
 func _process(delta: float) -> void:
+	if _app_paused or _window_unfocused:
+		return
 	_anim_t += delta
 	if _puff_timer > 0.0:
 		_puff_timer = maxf(0.0, _puff_timer - delta)

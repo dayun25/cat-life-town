@@ -24,6 +24,24 @@ var _smokes: Array[Dictionary] = [] # {pos, vel, life, max_life, r, dark}
 var _pop_texts: Array[Dictionary] = [] # {pos, text, life, max_life, col}
 var _tex_cache: Dictionary = {}
 var _smoke_cd: float = 0.0
+var _app_paused: bool = false
+var _window_unfocused: bool = false
+
+
+func _is_suspended() -> bool:
+	return _app_paused or _window_unfocused
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_window_unfocused = true
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_window_unfocused = false
 
 
 func _ready() -> void:
@@ -94,6 +112,8 @@ func _emit_sparks(center: Vector2, col: Color, count: int) -> void:
 
 
 func _process(delta: float) -> void:
+	if _is_suspended():
+		return
 	_anim_t += delta
 	for i in range(_flip_anims.size()):
 		if _flip_anims[i] > 0.0:
@@ -151,7 +171,7 @@ func _process(delta: float) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if MiniGameHelper.is_emulated_mouse(event):
+	if _is_suspended() or MiniGameHelper.is_emulated_mouse(event):
 		return
 	var tap_pos := Vector2(-9999.0, -9999.0)
 	if event is InputEventMouseButton:

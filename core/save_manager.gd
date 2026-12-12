@@ -14,6 +14,8 @@ var write_blocked: bool = false
 ## 启动提示独立保留，避免主场景加载后的第一次自动保存清除回滚信息。
 var recovery_message: String = ""
 var load_status: String = "none"
+## 当前栏最近一次读取或成功提交的时间。热恢复不能重算回拨前已结算的时段。
+var last_saved_unix := 0
 
 var _busy := false
 var _extra_fields := {}
@@ -25,6 +27,7 @@ var slot: int = 1
 
 func select_slot(number: int) -> void:
 	slot = clampi(number, 1, 3)
+	last_saved_unix = 0
 	write_blocked = false
 	last_error = ""
 	recovery_message = ""
@@ -270,6 +273,7 @@ func _commit() -> bool:
 			return _failed("备份替换失败")
 	if DirAccess.rename_absolute(slot_file(TEMP_PATH), slot_file(SAVE_PATH)) != OK:
 		return _failed("主存档替换失败")
+	last_saved_unix = snapshot.last_saved_unix
 	return true
 
 
@@ -330,6 +334,7 @@ func apply_loaded_data(data: Dictionary) -> bool:
 	GameManager.map_size = TownMapLayout.WORLD_SIZE
 
 	var saved := int(data.get("last_saved_unix", 0))
+	last_saved_unix = saved
 	var elapsed := maxi(0, int(Time.get_unix_time_from_system()) - saved) if saved > 0 else 0
 	if GameManager.has_method("apply_runtime_dict"):
 		GameManager.call("apply_runtime_dict", data.get("runtime", {}), elapsed)
@@ -358,6 +363,7 @@ func reset_save() -> bool:
 	story.clear()
 	_extra_fields.clear()
 	write_blocked = false
+	last_saved_unix = 0
 	last_error = ""
 	recovery_message = ""
 	load_status = "none"

@@ -129,6 +129,8 @@ var _stage_holding: bool = false
 var _key_holding: bool = false
 var _suppress_release_press: bool = false
 var _last_nudge_msec: int = 0
+var _app_paused: bool = false
+var _window_unfocused: bool = false
 
 @onready var _back_btn: Button = $RootVBox/TopBar/BackBtn
 @onready var _status_label: Label = $RootVBox/TopBar/StatusLabel
@@ -234,16 +236,37 @@ func _pick_angler_species_id() -> String:
 	return "cat_calico"
 
 
+func _is_suspended() -> bool:
+	return _app_paused or _window_unfocused
+
+
+func _clear_transient_inputs() -> void:
+	var was_btn_down := _btn_holding or (_action_btn != null and _action_btn.button_pressed)
+	_btn_holding = false
+	_stage_holding = false
+	_key_holding = false
+	_zone_vel = 0.0
+	if was_btn_down:
+		_suppress_release_press = true
+	MiniGameHelper.cancel_held_buttons(self)
+
+
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
-		_btn_holding = false
-		_stage_holding = false
-		_key_holding = false
-		_suppress_release_press = false
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+			_clear_transient_inputs()
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_window_unfocused = true
+			_clear_transient_inputs()
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_window_unfocused = false
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _is_finishing:
+	if _is_finishing or _is_suspended():
 		return
 	if event.is_action_pressed("ui_cancel"):
 		accept_event()
@@ -272,7 +295,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	if _is_finishing:
+	if _is_finishing or _is_suspended():
 		return
 
 	match _phase:
@@ -581,6 +604,8 @@ func _nudge_reel() -> void:
 
 
 func _on_action_btn_down() -> void:
+	if _is_suspended():
+		return
 	_suppress_release_press = false
 	match _phase:
 		Phase.BITE:
@@ -598,6 +623,8 @@ func _on_action_btn_up() -> void:
 
 
 func _on_action_btn_pressed() -> void:
+	if _is_suspended():
+		return
 	if _suppress_release_press:
 		_suppress_release_press = false
 		return

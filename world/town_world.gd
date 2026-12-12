@@ -62,6 +62,12 @@ var _preview_pinned := false
 var _preview_key: Array = []
 var _quoted_cost := -1
 var _pending_ledger: Dictionary = {}
+var _offline_notices: Array[Dictionary] = []
+# 应用暂停和失焦分别配对。重复通知不重设起点，也不重复轮换存档。
+var _app_paused := false
+var _focus_lost := false
+var _suspended_at := 0
+var _was_paused := false
 var is_new_town := false
 var _town_ready := false
 var _transaction_busy := false
@@ -205,7 +211,8 @@ func _ready() -> void:
 		QuestManager.set_loading_state(false)
 		SynergyManager.recalculate(GameManager.placed_buildings)
 		if not SaveManager.write_blocked:
-			_check_and_show_offline_earnings(prev_saved_unix)
+			if prev_saved_unix > 0:
+				_collect_offline(int(Time.get_unix_time_from_system()) - prev_saved_unix)
 			_save_progress()
 		if needs_v4_migration:
 			GameManager.show_toast("小镇已扩建至 48×48，部分建筑已迁移到可用空地。")
@@ -1602,11 +1609,7 @@ func _on_minigame_completed(result: MiniGameResult) -> void:
 		_active_rescue_stray = null
 
 
-func _check_and_show_offline_earnings(prev_saved_unix: int) -> void:
-	if prev_saved_unix <= 0:
-		return
-	var now_unix: int = int(Time.get_unix_time_from_system())
-	var elapsed_sec: int = now_unix - prev_saved_unix
+func _collect_offline(elapsed_sec: int) -> void:
 	if elapsed_sec < 60:
 		return
 	var calc: Dictionary = GameManager.calculate_offline_earnings(elapsed_sec)
@@ -1623,8 +1626,19 @@ func _check_and_show_offline_earnings(prev_saved_unix: int) -> void:
 	var overflow := maxi(0, int(calc.get("fish", 0)) - earned_fish)
 	TimeWeatherManager.record_daily_income("", earned_coins, earned_fish)
 	SaveManager.story["offline"] = {"coins": earned_coins, "fish": earned_fish, "overflow": overflow, "day": TimeWeatherManager.day_number}
+	_offline_notices.append({"elapsed": elapsed_sec, "coins": earned_coins, "fish": earned_fish, "capped": was_capped, "overflow": overflow})
+
+
+func has_pending_offline() -> bool:
+	return not _offline_notices.is_empty()
+
+
+func show_pending_offline() -> void:
+	if not is_town_idle() or _offline_notices.is_empty():
+		return
+	var notice: Dictionary = _offline_notices.pop_front()
 	var popup: Control = OFFLINE_POPUP_SCRIPT.new()
-	popup.setup(elapsed_sec, earned_coins, earned_fish, was_capped, overflow)
+	popup.setup(notice.elapsed, notice.coins, notice.fish, notice.capped, notice.overflow)
 	_overlay_layer.add_child(popup)
 
 
@@ -1957,6 +1971,12 @@ func _quit_after_save() -> void:
 func _notification(what: int) -> void:
 	if not _town_ready:
 		return
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_RESUMED,
+			NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_FOCUS_IN]:
+		_handle_lifecycle(what, int(Time.get_unix_time_from_system()))
+		return
+	if _app_paused or _focus_lost:
+		return
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _overlay_layer.get_child_count() > 0:
 		# 具备原生返回处理的面板会收到同一通知，避免一次返回同时取消改名并关闭图鉴。
 		var top := _overlay_layer.get_child(-1)
@@ -1964,12 +1984,55 @@ func _notification(what: int) -> void:
 			request_back()
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		request_back()
-	elif what == NOTIFICATION_APPLICATION_PAUSED and not SaveManager.write_blocked:
+
+
+func _cancel_town_presses() -> void:
+	# 复用滚动手势接管时的按钮取消逻辑，只撤销尚未完成的按下。
+	# 不清空键盘焦点，不修改开关值，也不向面板或小游戏派发额外输入。
+	for layer in [_hud, _overlay_layer]:
+		for button in layer.find_children("*", "BaseButton", true, false):
+			button.notification(Control.NOTIFICATION_SCROLL_BEGIN)
+
+
+func _handle_lifecycle(what: int, now: int) -> void:
+	var was_background := _app_paused or _focus_lost
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_focus_lost = true
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_focus_lost = false
+	var background := _app_paused or _focus_lost
+	if background == was_background:
+		return
+	var tree := get_tree()
+	if background:
+		_cancel_town_presses()
+		_was_paused = tree.paused
+		tree.paused = true
+		# 小游戏仅在结算时扣料。快照只包含已经确认的主城状态。
+		if not SaveManager.write_blocked and not _transaction_busy:
+			_save_progress()
+		_suspended_at = maxi(now, SaveManager.last_saved_unix)
+		return
+
+	var elapsed := maxi(0, now - _suspended_at)
+	_suspended_at = 0
+	if elapsed > 0 and not SaveManager.write_blocked:
+		GameManager.apply_runtime_dict(GameManager.runtime_to_dict(), elapsed)
+		_sync_all_shortage_badges()
+		_collect_offline(elapsed)
 		_save_progress()
+	tree.paused = _was_paused
 
 
 func _exit_tree() -> void:
 	_town_ready = false
+	if _app_paused or _focus_lost:
+		get_tree().paused = _was_paused
 	get_tree().auto_accept_quit = _old_auto_quit
 	get_tree().quit_on_go_back = _old_back_quit
 

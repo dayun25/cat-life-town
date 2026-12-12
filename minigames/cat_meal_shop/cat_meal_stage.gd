@@ -18,6 +18,8 @@ var _slash_points: PackedVector2Array = PackedVector2Array()
 var _slash_fade: float = 0.0
 var _is_swiping: bool = false
 var _active_touch_idx: int = -1
+var _app_paused: bool = false
+var _window_unfocused: bool = false
 
 var bowl_items: Array[String] = [] # e.g. ["salmon", "egg_yolk", "cat_strip", "catnip"]
 var squeeze_progress: float = 0.0 # 0..1 长按挤猫条实时视觉
@@ -47,10 +49,28 @@ func _get_species_tex(sp_id: String) -> Texture2D:
 	return t
 
 
+func _is_suspended() -> bool:
+	return _app_paused or _window_unfocused
+
+
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
-		_is_swiping = false
-		_active_touch_idx = -1
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+			_is_swiping = false
+			_active_touch_idx = -1
+			_slash_points = PackedVector2Array()
+			_slash_fade = 0.0
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_window_unfocused = true
+			_is_swiping = false
+			_active_touch_idx = -1
+			_slash_points = PackedVector2Array()
+			_slash_fade = 0.0
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_window_unfocused = false
 
 
 func set_customer(species: SpeciesData, is_vip: bool = false) -> void:
@@ -103,6 +123,8 @@ func clear_stage() -> void:
 
 
 func _process(delta: float) -> void:
+	if _is_suspended():
+		return
 	_anim_t += delta
 	if reaction_state != "waiting":
 		reaction_time += delta
@@ -112,7 +134,7 @@ func _process(delta: float) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if MiniGameHelper.is_emulated_mouse(event):
+	if _is_suspended() or MiniGameHelper.is_emulated_mouse(event):
 		return
 	if board_meat == "" or reaction_state != "waiting":
 		return
@@ -148,10 +170,6 @@ func _gui_input(event: InputEvent) -> void:
 			_is_swiping = false
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
-		if _active_touch_idx == -1 and board_rect.has_point(d.position):
-			_active_touch_idx = d.index
-			_is_swiping = true
-			_slash_points = PackedVector2Array([d.position])
 		if _is_swiping and d.index == _active_touch_idx and board_rect.has_point(d.position):
 			_slash_points.append(d.position)
 			if _slash_points.size() > 14:

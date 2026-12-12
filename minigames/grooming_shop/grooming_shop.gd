@@ -33,6 +33,8 @@ var _stray_species: SpeciesData
 var _selected_accessory: String = ""
 var _finished_rescue: bool = false
 var _is_finishing: bool = false
+var _app_paused: bool = false
+var _window_unfocused: bool = false
 
 @onready var _stage: Control = $RootVBox/StagePanel/GroomingStage
 @onready var _status_label: Label = $RootVBox/TopBar/StatusLabel
@@ -203,14 +205,32 @@ func _apply_package_selection(pkg_id: String) -> void:
 		_stage.call("set_spa_theme", str(spec["theme"]))
 
 
+func _is_suspended() -> bool:
+	return _app_paused or _window_unfocused
+
+
+func _clear_transient_inputs() -> void:
+	if _stage != null and _stage.has_method("set_key_sweeping"):
+		_stage.call("set_key_sweeping", false)
+	MiniGameHelper.cancel_held_buttons(self)
+
+
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
-		if _stage != null and _stage.has_method("set_key_sweeping"):
-			_stage.call("set_key_sweeping", false)
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+			_clear_transient_inputs()
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_window_unfocused = true
+			_clear_transient_inputs()
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_window_unfocused = false
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _is_finishing:
+	if _is_finishing or _is_suspended():
 		return
 	if event.is_action_pressed("ui_cancel"):
 		accept_event()

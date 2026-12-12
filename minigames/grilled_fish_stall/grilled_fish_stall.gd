@@ -80,6 +80,8 @@ var _mischief_active: bool = false
 var _mischief_type: String = ""
 var _mischief_timer: float = 0.0
 var _next_mischief_cd: float = 8.5
+var _app_paused: bool = false
+var _window_unfocused: bool = false
 
 @onready var _status_label: Label = $RootVBox/TopBar/StatusLabel
 @onready var _info_banner: Label = $RootVBox/InfoBanner
@@ -174,8 +176,26 @@ func _build_opening_tip() -> String:
 	return "开摊！点空烤网放鱼 → 金黄点烤网翻面 → 按需调味后点烤网出餐！"
 
 
+func _is_suspended() -> bool:
+	return _app_paused or _window_unfocused
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+			MiniGameHelper.cancel_held_buttons(self)
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_window_unfocused = true
+			MiniGameHelper.cancel_held_buttons(self)
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_window_unfocused = false
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if _is_finished:
+	if _is_finished or _is_suspended():
 		return
 	if event.is_action_pressed("ui_cancel"):
 		accept_event()
@@ -271,7 +291,7 @@ func _init_customers() -> void:
 
 
 func _process(delta: float) -> void:
-	if not _running or _is_finished:
+	if not _running or _is_finished or _is_suspended():
 		return
 
 	_time_left -= delta

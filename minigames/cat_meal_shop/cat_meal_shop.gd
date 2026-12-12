@@ -112,6 +112,8 @@ var _is_finishing: bool = false
 var _exiting: bool = false
 var _is_squeezing: bool = false
 var _squeeze_t: float = 0.0
+var _app_paused: bool = false
+var _window_unfocused: bool = false
 
 # _process 驱动的上菜嗅闻/反应状态机（彻底取代 await 定时器）
 var _serve_anim: ServeAnim = ServeAnim.IDLE
@@ -260,13 +262,31 @@ func _build_recipe_driven_orders() -> void:
 		_shift_orders.append(order)
 
 
+func _is_suspended() -> bool:
+	return _app_paused or _window_unfocused
+
+
+func _clear_transient_inputs() -> void:
+	_stop_squeeze()
+	MiniGameHelper.cancel_held_buttons(self)
+
+
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
-		_stop_squeeze()
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+			_clear_transient_inputs()
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_window_unfocused = true
+			_clear_transient_inputs()
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_window_unfocused = false
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _is_finishing or _exiting:
+	if _is_finishing or _exiting or _is_suspended():
 		return
 	if event.is_action_pressed("ui_cancel"):
 		accept_event()
@@ -326,7 +346,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
-	if _is_finishing or _exiting:
+	if _is_finishing or _exiting or _is_suspended():
 		return
 
 	if _serve_anim == ServeAnim.SNIFF:

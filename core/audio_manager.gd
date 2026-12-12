@@ -47,6 +47,14 @@ var _ambience_blend: Tween
 var _soundscape := ""
 var _shutting_down := false
 var _quit_pending := false
+var _app_paused := false
+var _window_unfocused := false
+var _suspended := false
+var _resume_bgm := false
+var _resume_ambience := false
+var _resume_blend := false
+var _resume_ambience_blend := false
+var _pending_refresh := false
 
 
 func _ready() -> void:
@@ -95,8 +103,78 @@ func _leave_shop(_result: Variant) -> void:
 	_refresh()
 
 
+func is_suspended() -> bool:
+	return _suspended
+
+
+func can_vibrate_now() -> bool:
+	return vibration_enabled and not _shutting_down and not _suspended
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+			_sync_suspension()
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+			_sync_suspension()
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_window_unfocused = true
+			_sync_suspension()
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_window_unfocused = false
+			_sync_suspension()
+
+
+func _sync_suspension() -> void:
+	if _shutting_down:
+		return
+	var want_suspended: bool = _app_paused or _window_unfocused
+	if want_suspended == _suspended:
+		return
+	_suspended = want_suspended
+	if _suspended:
+		_resume_bgm = is_instance_valid(_bgm_player) and _bgm_player.playing and not _bgm_player.stream_paused
+		if _resume_bgm:
+			_bgm_player.stream_paused = true
+		_resume_ambience = is_instance_valid(_ambience) and _ambience.playing and not _ambience.stream_paused
+		if _resume_ambience:
+			_ambience.stream_paused = true
+		_resume_blend = _blend != null and _blend.is_valid() and _blend.is_running()
+		if _resume_blend:
+			_blend.pause()
+		_resume_ambience_blend = _ambience_blend != null and _ambience_blend.is_valid() and _ambience_blend.is_running()
+		if _resume_ambience_blend:
+			_ambience_blend.pause()
+		# 短音效直接停止而不暂停，恢复前台时不重放旧音效。
+		for p in _sfx_pool:
+			if is_instance_valid(p):
+				p.stop()
+	else:
+		_sync_mutes()
+		if _resume_bgm and is_instance_valid(_bgm_player) and _bgm_player.stream != null:
+			_bgm_player.stream_paused = false
+		if _resume_ambience and is_instance_valid(_ambience) and _ambience.stream != null:
+			_ambience.stream_paused = false
+		if _resume_blend and _blend != null and _blend.is_valid():
+			_blend.play()
+		if _resume_ambience_blend and _ambience_blend != null and _ambience_blend.is_valid():
+			_ambience_blend.play()
+		_resume_bgm = false
+		_resume_ambience = false
+		_resume_blend = false
+		_resume_ambience_blend = false
+		if _pending_refresh:
+			_pending_refresh = false
+			_refresh()
+
+
 func _refresh(_id := "", _name := "", _tint := Color.WHITE) -> void:
 	if _shutting_down:
+		return
+	if _suspended:
+		_pending_refresh = true
 		return
 	var kitchen := _location in ["shop_grilled_fish", "shop_dog_bbq", "shop_cat_meal"]
 	var hot_spring := _location in ["shop_grooming", "shop_capybara_onsen"]
@@ -127,7 +205,7 @@ func _set_music(idx: int) -> void:
 
 func _crossfade(player: AudioStreamPlayer, file: String, volume: float) -> Tween:
 	# 无头测试不创建活跃的音频解码器；单独用可渲染窗口验证音频生命周期。
-	if _shutting_down or DisplayServer.get_name() == "headless":
+	if _shutting_down or _suspended or DisplayServer.get_name() == "headless":
 		return null
 	var stream := load(AUDIO_DIR + file) as AudioStreamOggVorbis
 	if stream == null:
@@ -206,12 +284,12 @@ func is_muted() -> bool:
 
 
 func vibrate(duration_ms := 20) -> void:
-	if vibration_enabled and OS.has_feature("mobile"):
+	if can_vibrate_now() and OS.has_feature("mobile"):
 		Input.vibrate_handheld(duration_ms)
 
 
 func play_sfx(sfx_key: String, volume_db: float = -2.0, pitch_jitter: float = 0.05, min_interval_sec: float = 0.0) -> void:
-	if _shutting_down or not sfx_enabled or DisplayServer.get_name() == "headless" or not SFX_FILES.has(sfx_key):
+	if _shutting_down or _suspended or not sfx_enabled or DisplayServer.get_name() == "headless" or not SFX_FILES.has(sfx_key):
 		return
 	var now := Time.get_ticks_msec() * 0.001
 	if now - float(_cooldowns.get(sfx_key, -999.0)) < min_interval_sec:
@@ -234,6 +312,11 @@ func play_sfx(sfx_key: String, volume_db: float = -2.0, pitch_jitter: float = 0.
 ## 正常退出前先停止所有播放器并解除流引用，让混音线程异步完成当前缓冲周期后再退出，不阻塞主线程。
 func prepare_for_quit() -> void:
 	_shutting_down = true
+	_pending_refresh = false
+	_resume_bgm = false
+	_resume_ambience = false
+	_resume_blend = false
+	_resume_ambience_blend = false
 	if _blend:
 		_blend.kill()
 		_blend = null

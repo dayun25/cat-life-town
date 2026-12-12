@@ -42,6 +42,29 @@ var _last_drag_time_usec: int = 0
 var _target_zoom: float = 1.0
 var _zoom_anchor_screen: Vector2 = Vector2.ZERO
 var _has_zoom_anchor: bool = false
+var _app_paused: bool = false
+var _window_unfocused: bool = false
+var _ignored_keys: Dictionary = {}
+
+const MOVE_KEYS: Array[Key] = [KEY_W, KEY_A, KEY_S, KEY_D, KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT]
+
+
+func is_input_suspended() -> bool:
+	return _app_paused or _window_unfocused
+
+
+func _is_move_key_active(key: Key) -> bool:
+	if not Input.is_key_pressed(key):
+		_ignored_keys.erase(key)
+		return false
+	return not _ignored_keys.has(key)
+
+
+func _capture_stuck_keys() -> void:
+	_ignored_keys.clear()
+	for key in MOVE_KEYS:
+		if Input.is_key_pressed(key):
+			_ignored_keys[key] = true
 
 
 func _ready() -> void:
@@ -50,21 +73,21 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if input_blocked or MiniGameBridge.is_in_minigame:
-		if not _touches.is_empty() or _pan_velocity != Vector2.ZERO:
+	if input_blocked or is_input_suspended() or MiniGameBridge.is_in_minigame:
+		if not _touches.is_empty() or _pan_velocity != Vector2.ZERO or _has_zoom_anchor:
 			_reset_input_state()
 		return
 
 	var focus := get_viewport().gui_get_focus_owner()
 	if _touches.is_empty() and not (focus is LineEdit or focus is TextEdit):
 		var direction := Vector2(
-			int(Input.is_key_pressed(KEY_D)) - int(Input.is_key_pressed(KEY_A)),
-			int(Input.is_key_pressed(KEY_S)) - int(Input.is_key_pressed(KEY_W))
+			int(_is_move_key_active(KEY_D)) - int(_is_move_key_active(KEY_A)),
+			int(_is_move_key_active(KEY_S)) - int(_is_move_key_active(KEY_W))
 		)
 		if focus == null:
 			direction += Vector2(
-				int(Input.is_key_pressed(KEY_RIGHT)) - int(Input.is_key_pressed(KEY_LEFT)),
-				int(Input.is_key_pressed(KEY_DOWN)) - int(Input.is_key_pressed(KEY_UP))
+				int(_is_move_key_active(KEY_RIGHT)) - int(_is_move_key_active(KEY_LEFT)),
+				int(_is_move_key_active(KEY_DOWN)) - int(_is_move_key_active(KEY_UP))
 			)
 		if direction != Vector2.ZERO:
 			_pan_velocity = Vector2.ZERO
@@ -106,7 +129,7 @@ func _process(delta: float) -> void:
 # 从地图开始的手势由相机跟踪至松开（即使手指滑过 HUD）。
 # 仅在 GUI 未消费按下事件时开始，排除 Godot 双向模拟产生的重复事件。
 func _input(event: InputEvent) -> void:
-	if input_blocked or MiniGameBridge.is_in_minigame or event.device == InputEvent.DEVICE_ID_EMULATION:
+	if input_blocked or is_input_suspended() or MiniGameBridge.is_in_minigame or event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 	if event is InputEventScreenTouch and not event.pressed:
 		_release(event.index, event.position, event.canceled)
@@ -119,7 +142,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if input_blocked or MiniGameBridge.is_in_minigame or event.device == InputEvent.DEVICE_ID_EMULATION:
+	if input_blocked or is_input_suspended() or MiniGameBridge.is_in_minigame or event.device == InputEvent.DEVICE_ID_EMULATION:
 		return
 	if event is InputEventScreenTouch and event.pressed:
 		_press(event.index, event.position)
@@ -218,8 +241,21 @@ func _drag(id: int, point: Vector2) -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		_reset_input_state()
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+			_reset_input_state()
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_window_unfocused = true
+			_reset_input_state()
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+			if not is_input_suspended():
+				_capture_stuck_keys()
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_window_unfocused = false
+			if not is_input_suspended():
+				_capture_stuck_keys()
 
 
 func has_active_gesture() -> bool:
@@ -278,6 +314,11 @@ func _reset_input_state() -> void:
 	_had_multi_touch = false
 	_pan_velocity = Vector2.ZERO
 	_last_drag_time_usec = 0
+	_pinch_start_dist = 0.0
+	_pinch_last_midpoint = Vector2.ZERO
+	_press_screen_pos = Vector2.ZERO
+	_target_zoom = clampf(zoom.x, min_zoom, max_zoom)
+	_pinch_start_zoom = _target_zoom
 	_has_zoom_anchor = false
 
 

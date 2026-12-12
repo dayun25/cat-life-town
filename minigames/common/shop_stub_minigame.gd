@@ -7,6 +7,8 @@ var _context: MiniGameContext
 var _steps_done: int = 0
 var _steps_total: int = 3
 var _is_finished: bool = false
+var _app_paused: bool = false
+var _window_unfocused: bool = false
 
 @onready var _title_label: Label = $Panel/VBox/TitleLabel
 @onready var _desc_label: Label = $Panel/VBox/DescLabel
@@ -50,8 +52,22 @@ func _ready() -> void:
 	MiniGameHelper.style_accessible_button(_close_btn, "wood", 16)
 
 
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+			MiniGameHelper.cancel_held_buttons(self)
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_window_unfocused = true
+			MiniGameHelper.cancel_held_buttons(self)
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_window_unfocused = false
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if _is_finished:
+	if _is_finished or _app_paused or _window_unfocused:
 		return
 	if event.is_action_pressed("ui_cancel"):
 		accept_event()

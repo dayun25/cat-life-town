@@ -25,6 +25,24 @@ var _pop_texts: Array[Dictionary] = []
 var _ladle_fx: Array[Dictionary] = [] # {pos, kind, life, max_life}
 var _next_yuzu_id: int = 1
 var _tex_cache: Dictionary = {}
+var _app_paused: bool = false
+var _window_unfocused: bool = false
+
+
+func _is_suspended() -> bool:
+	return _app_paused or _window_unfocused
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED:
+			_app_paused = true
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
+			_window_unfocused = true
+		NOTIFICATION_APPLICATION_RESUMED:
+			_app_paused = false
+		NOTIFICATION_APPLICATION_FOCUS_IN:
+			_window_unfocused = false
 
 
 func _get_species_tex(sp_id: String) -> Texture2D:
@@ -83,6 +101,8 @@ func trigger_photo_flash() -> void:
 
 
 func _process(delta: float) -> void:
+	if _is_suspended():
+		return
 	_anim_t += delta
 	if photo_flash > 0.0:
 		photo_flash = maxf(0.0, photo_flash - delta * 1.4)
@@ -136,7 +156,7 @@ func _process(delta: float) -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if MiniGameHelper.is_emulated_mouse(event):
+	if _is_suspended() or MiniGameHelper.is_emulated_mouse(event):
 		return
 	if not is_running:
 		return
