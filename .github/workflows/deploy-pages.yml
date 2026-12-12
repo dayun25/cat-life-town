@@ -178,7 +178,10 @@ jobs:
           data = path(apk["name"]).read_bytes()
           assert len(data) == apk["size"] and hashlib.sha256(data).hexdigest() == apk["sha256"]
           page = path("../index.html")
-          html = page.read_text(encoding="utf8").replace("v1.0.1", tag)
+          html = page.read_text(encoding="utf8")
+          page_version = re.search(r'id="header-version">(v[0-9]+[.][0-9]+[.][0-9]+)<', html)
+          assert page_version, "Missing Android version in page header"
+          html = html.replace(page_version[1], tag)
           marker = 'data-bytes="" data-sha=""'
           assert html.count(marker) == 1
           html = html.replace(marker, 'data-bytes="{size}" data-sha="{sha256}"'.format(**apk))
