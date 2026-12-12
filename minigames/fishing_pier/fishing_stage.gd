@@ -47,6 +47,7 @@ var _sparkles: Array[Dictionary] = [] # { pos: Vector2, vel: Vector2, life: floa
 var _ambient_fish: Array[Dictionary] = [] # { x_n: float, y_n: float, speed: float, dir: float, size: float }
 
 var _is_holding: bool = false
+var _active_touch_idx: int = -1
 var _last_tap_msec: int = 0
 var _splash_cd: float = 0.0
 var _ripple_cd: float = 0.0
@@ -124,6 +125,23 @@ func _get_tex(path: String) -> Texture2D:
 	return null
 
 
+func _get_species_tex(sp_id: String) -> Texture2D:
+	var key := "species:" + sp_id
+	if _tex_cache.has(key):
+		return _tex_cache[key] as Texture2D
+	var t := MiniGameHelper.load_species_texture(sp_id)
+	_tex_cache[key] = t
+	return t
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		_active_touch_idx = -1
+		if _is_holding:
+			_is_holding = false
+			stage_hold_changed.emit(false)
+
+
 func setup_angler(species_id: String) -> void:
 	angler_species_id = species_id if species_id != "" else "cat_calico"
 	queue_redraw()
@@ -144,6 +162,7 @@ func set_phase(next_phase: VisualPhase) -> void:
 	phase = next_phase
 	if phase == VisualPhase.CAST:
 		_is_holding = false
+		_active_touch_idx = -1
 		_reel_progress = 0.0
 	queue_redraw()
 
@@ -207,6 +226,7 @@ func show_catch_visual(catch_id: String) -> void:
 	_catch_id = catch_id
 	_catch_t = 0.0
 	_is_holding = false
+	_active_touch_idx = -1
 	var showcase := _get_catch_showcase_pos()
 	_spawn_sparkles(showcase, 18)
 	_spawn_splash_burst(_get_bobber_home(), 14, 1.1)
@@ -293,7 +313,13 @@ func _gui_input(event: InputEvent) -> void:
 			_handle_pointer(mb.pressed)
 	elif event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
-		_handle_pointer(st.pressed)
+		if st.pressed:
+			if _active_touch_idx == -1 or _active_touch_idx == st.index:
+				_active_touch_idx = st.index
+				_handle_pointer(true)
+		elif st.index == _active_touch_idx:
+			_active_touch_idx = -1
+			_handle_pointer(false)
 
 
 func _handle_pointer(pressed: bool) -> void:
@@ -589,7 +615,7 @@ func _draw_pier_and_cat() -> void:
 		bounce_y = -hop * 18.0
 		scale_v = Vector2(1.0 + hop * 0.04, 1.0 - hop * 0.03)
 
-	var cat_tex := MiniGameHelper.load_species_texture(angler_species_id)
+	var cat_tex := _get_species_tex(angler_species_id)
 	if cat_tex == null:
 		cat_tex = _get_tex("res://assets/textures/species/cat_calico.png")
 

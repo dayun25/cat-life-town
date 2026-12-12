@@ -171,7 +171,7 @@ func _refresh_unlocked_recipes() -> void:
 func _build_opening_tip() -> String:
 	if _is_vip:
 		return "VIP 评审「%s」亲临烤鱼摊！完整营业并拿 ≥2★ 即可赢取 VIP 额外大奖！" % str(_vip_persona.get("name", "VIP评审"))
-	return "开摊！点烤网放鱼 → 金黄点击翻面 → 按订单调味后点烤网出餐！（键盘 1-4 / Q W E R）"
+	return "开摊！点空烤网放鱼 → 金黄点烤网翻面 → 按需调味后点烤网出餐！"
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -357,7 +357,7 @@ func _update_mischief(delta: float) -> void:
 			_combo = 0
 			_tip_label.text = "没拦住！捣蛋小猫得逞跑掉了…"
 		else:
-			var prefix := "奶牛猫在推盘子! 快点接住 [F]" if _mischief_type == "tuxedo" else "大橘探头偷吃! 快点弹脑门 [F]"
+			var prefix := "奶牛猫在推盘子！点此接住" if _mischief_type == "tuxedo" else "大橘探头偷吃！点此拦住"
 			_mischief_btn.text = "【捣蛋警报】%s (%.1fs)" % [prefix, _mischief_timer]
 	else:
 		_next_mischief_cd -= delta
@@ -368,7 +368,7 @@ func _update_mischief(delta: float) -> void:
 			_next_mischief_cd = randf_range(9.5, 13.5)
 			_mischief_btn.visible = true
 			MiniGameHelper.play_sfx_safe("mischief_alert", -1.5, 0.04)
-			Input.vibrate_handheld(25)
+			AudioManager.vibrate(25)
 
 
 func _on_mischief_tapped() -> void:
@@ -380,7 +380,7 @@ func _on_mischief_tapped() -> void:
 	_mischief_bonus_coins += bonus
 	MiniGameHelper.play_sfx_safe("coin_earn", -1.0, 0.05)
 	MiniGameHelper.play_sfx_safe("cat_happy", -3.0, 0.10)
-	Input.vibrate_handheld(20)
+	AudioManager.vibrate(20)
 	if _mischief_type == "tuxedo":
 		_tip_label.text = "神反应！稳稳接住奶牛猫推出来的盘子！围观打赏 +%d（需至少出餐 1 份才计入营业）" % bonus
 	else:
@@ -435,7 +435,7 @@ func _on_season_seaweed() -> void:
 			if _stage.has_method("trigger_season_sparkle"):
 				_stage.call("trigger_season_sparkle", i, Color("#4FA66B"))
 			MiniGameHelper.play_sfx_safe("bowl_plop", -2.5, 0.08)
-			Input.vibrate_handheld(15)
+			AudioManager.vibrate(15)
 			_tip_label.text = "#%d 烤网撒上香脆海苔！点击烤网出餐~" % (i + 1)
 			_sync_stage()
 			return
@@ -460,7 +460,7 @@ func _on_season_honey_yuzu() -> void:
 			if _stage.has_method("trigger_season_sparkle"):
 				_stage.call("trigger_season_sparkle", i, Color("#F5C342"))
 			MiniGameHelper.play_sfx_safe("bowl_plop", -2.0, 0.06)
-			Input.vibrate_handheld(16)
+			AudioManager.vibrate(16)
 			_tip_label.text = "#%d 刷上清甜南瓜蜜柚酱（耗蒸南瓜×1）！点击出餐~" % (i + 1)
 			_refresh_bottom_buttons()
 			_sync_stage()
@@ -487,7 +487,7 @@ func _on_slot_pressed(idx: int) -> void:
 			if _stage.has_method("trigger_flip_anim"):
 				_stage.call("trigger_flip_anim", idx)
 			MiniGameHelper.play_sfx_safe("grill_flip", -1.5, 0.08)
-			Input.vibrate_handheld(18)
+			AudioManager.vibrate(18)
 			_tip_label.text = "漂亮翻面！烤完 B 面就能调味或出餐！"
 		SlotState.COOK_B:
 			_tip_label.text = "B 面正在滋滋冒油，马上就好！"
@@ -545,7 +545,7 @@ func _start_cooking_slot(idx: int, fish_kind: String) -> void:
 	_slots[idx]["fish_kind"] = fish_kind
 	_slots[idx]["seasoning"] = "plain"
 	MiniGameHelper.play_sfx_safe("grill_sizzle", -2.5, 0.08, 0.15)
-	Input.vibrate_handheld(12)
+	AudioManager.vibrate(12)
 	_refresh_bottom_buttons()
 	_sync_stage()
 
@@ -584,7 +584,7 @@ func _serve_matching_customer(dish_seasoning: String, slot_idx: int) -> bool:
 		_stage.call("trigger_serve_effect", best_idx, slot_idx, "+%d (x%d)" % [reward, _combo])
 	MiniGameHelper.play_sfx_safe("coin_earn", -1.5, 0.06)
 	MiniGameHelper.play_sfx_safe("cat_happy", -3.0, 0.08)
-	Input.vibrate_handheld(22)
+	AudioManager.vibrate(22)
 	_tip_label.text = "出餐成功！连击 x%d，本单 +%d 小鱼干！" % [_combo, reward]
 	return true
 
@@ -669,23 +669,23 @@ func _spawn_customer_in_slot(idx: int, force_vip: bool) -> void:
 
 func _refresh_bottom_buttons() -> void:
 	var fish_av: int = _get_avail("fish_common")
-	_put_fish_btn.text = "放鲜鱼(余%d) [Q]" % fish_av
+	_put_fish_btn.text = "放鲜鱼(余%d)" % fish_av
 	_put_fish_btn.disabled = fish_av <= 0
 
 	var has_sw: bool = _unlocked_recipe_ids.has("grill_seaweed_secret")
 	_season_btn.visible = has_sw
-	_season_btn.text = "撒海苔 [W]"
+	_season_btn.text = "撒海苔"
 
 	var has_hy: bool = _unlocked_recipe_ids.has("grill_honey_yuzu")
 	_honey_btn.visible = has_hy
 	var pump_av: int = _get_avail("pumpkin")
-	_honey_btn.text = "蜜柚酱(瓜%d) [E]" % pump_av
+	_honey_btn.text = "蜜柚酱(瓜%d)" % pump_av
 	_honey_btn.disabled = pump_av <= 0
 
 	var has_sal: bool = _unlocked_recipe_ids.has("grill_golden_salmon")
 	_salmon_btn.visible = has_sal
 	var sal_av: int = _get_avail("salmon")
-	_salmon_btn.text = "三文鱼(余%d) [R]" % sal_av
+	_salmon_btn.text = "三文鱼(余%d)" % sal_av
 	_salmon_btn.disabled = sal_av <= 0
 
 

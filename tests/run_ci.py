@@ -100,7 +100,7 @@ def main():
                 (project / relative).write_text(
                     '[gd_scene format=3]\n[ext_resource type="Script" path="res://tests/probe.gd" id="1"]\n'
                     '[node name="Probe" type="Node"]\nscript = ExtResource("1")\n', encoding="utf-8")
-            marker = "SAVE_REGRESSION_OK" if scene.name == "save_regression.tscn" and not args.inject_failure else None
+            marker = None if args.inject_failure else scene.stem.upper() + "_OK"
             if not run(command + ["res://" + relative.as_posix()], logs / f"{label}.log", env, 180, marker):
                 failures.append(label)
     if failures:

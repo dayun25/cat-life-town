@@ -127,6 +127,7 @@ var _reel_elapsed: float = 0.0
 var _btn_holding: bool = false
 var _stage_holding: bool = false
 var _key_holding: bool = false
+var _suppress_release_press: bool = false
 var _last_nudge_msec: int = 0
 
 @onready var _back_btn: Button = $RootVBox/TopBar/BackBtn
@@ -212,6 +213,7 @@ func _begin_session() -> void:
 	_btn_holding = false
 	_stage_holding = false
 	_key_holding = false
+	_suppress_release_press = false
 
 	_stage.setup_angler(_pick_angler_species_id())
 	if _stage.has_method("set_event_flags"):
@@ -230,6 +232,14 @@ func _pick_angler_species_id() -> String:
 		if first_cat != null:
 			return first_cat.species_id
 	return "cat_calico"
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		_btn_holding = false
+		_stage_holding = false
+		_key_holding = false
+		_suppress_release_press = false
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -297,13 +307,14 @@ func _enter_cast_phase(custom_tip: String = "") -> void:
 	_stage.set_phase(_stage.VisualPhase.CAST)
 
 	var cast_num := mini(_catches_done + 1, TOTAL_CASTS)
+	_suppress_release_press = false
 	_action_btn.disabled = false
-	_action_btn.text = "抛竿下钩！(第 %d/%d 竿) [空格]" % [cast_num, TOTAL_CASTS]
+	_action_btn.text = "抛竿下钩！(第 %d/%d 竿)" % [cast_num, TOTAL_CASTS]
 	MiniGameHelper.style_accessible_button(_action_btn, "coral", 20)
 	var angler_name: String = str(_staff_profile.get("name", ""))
 	if angler_name.is_empty():
 		angler_name = "三花"
-	_tip_label.text = custom_tip if custom_tip != "" else "点击下方按钮、水面或按空格键抛竿，和%s一起悠闲垂钓吧~" % angler_name
+	_tip_label.text = custom_tip if custom_tip != "" else "轻点下方按钮或水面抛竿，和%s一起悠闲垂钓吧~" % angler_name
 	_refresh_hud()
 
 
@@ -328,7 +339,7 @@ func _enter_wait_phase() -> void:
 	_stage.set_phase(_stage.VisualPhase.WAIT)
 	_stage.trigger_water_landing()
 	MiniGameHelper.play_sfx_safe("water_splash", -1.5, 0.06)
-	Input.vibrate_handheld(14)
+	AudioManager.vibrate(14)
 
 	_action_btn.text = "静静等鱼咬钩..."
 	_tip_label.text = "水面泛起涟漪，注意浮标——一沉下去就按住提竿收线！"
@@ -340,16 +351,17 @@ func _enter_bite_phase() -> void:
 	_stage.trigger_bite_burst()
 	_stage.update_bite_window(1.0)
 	_bite_banner.visible = true
+	_bite_banner.pivot_offset = _bite_banner.size * 0.5
 	_bite_banner.scale = Vector2(0.82, 0.82)
 	var tw := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_bite_banner, "scale", Vector2.ONE, 0.22)
 
 	MiniGameHelper.play_sfx_safe("mischief_alert", -1.0, 0.04)
-	Input.vibrate_handheld(25)
+	AudioManager.vibrate(25)
 
 	_action_btn.text = "！有鱼咬钩！按住提竿收线！"
 	MiniGameHelper.style_accessible_button(_action_btn, "gold", 20)
-	_tip_label.text = "浮标猛地沉下去了！直接按住按钮/水面/空格不松手就能衔接拉线！"
+	_tip_label.text = "浮标猛地沉下去了！按住按钮或水面不松手即可收线！"
 
 
 func _on_bite_missed() -> void:
@@ -395,7 +407,7 @@ func _hook_fish(keep_holding: bool = false) -> void:
 		_reel_hint_label.text = "按住向右拉 ▶ · 松开向左滑 ◀，稳稳套住小鱼！"
 
 	MiniGameHelper.play_sfx_safe("water_splash", -1.2, 0.08)
-	Input.vibrate_handheld(22)
+	AudioManager.vibrate(22)
 
 	MiniGameHelper.style_accessible_button(_action_btn, "mint", 20)
 	_action_btn.text = "按住向右拉 ▶（松开向左滑 ◀）"
@@ -450,7 +462,7 @@ func _update_reel_loop(delta: float) -> void:
 			_perfect_reel_time += delta
 		MiniGameHelper.play_sfx_safe("bubble_pop", -5.5, 0.12, 0.36)
 		if _reel_vibe_cd <= 0.0:
-			Input.vibrate_handheld(10)
+			AudioManager.vibrate(10)
 			_reel_vibe_cd = 0.28
 	else:
 		_reel_progress = maxf(0.06, _reel_progress - 0.042 * delta)
@@ -474,6 +486,7 @@ func _update_reel_loop(delta: float) -> void:
 
 func _complete_catch() -> void:
 	_phase = Phase.CATCH
+	_suppress_release_press = _btn_holding
 	_btn_holding = false
 	_stage_holding = false
 	_key_holding = false
@@ -509,7 +522,7 @@ func _complete_catch() -> void:
 	MiniGameHelper.play_sfx_safe("cat_happy", -2.0, 0.06)
 	if gain_coins > 0:
 		MiniGameHelper.play_sfx_safe("coin_earn", -1.5, 0.05)
-	Input.vibrate_handheld(30)
+	AudioManager.vibrate(30)
 
 	# 展示丰收图鉴卡（清晰区分鲜鱼与单独入库三文鱼）
 	_catch_rarity_label.text = "【%s】" % c_rarity
@@ -537,11 +550,11 @@ func _complete_catch() -> void:
 
 	MiniGameHelper.style_accessible_button(_action_btn, "gold" if _catches_done >= TOTAL_CASTS else "coral", 20)
 	if _catches_done >= TOTAL_CASTS:
-		_action_btn.text = "满载而归！回小镇结算 [空格]"
+		_action_btn.text = "满载而归！回小镇结算"
 		_tip_label.text = "太棒啦！3 竿全部丰收，回小镇开启码头 60 秒 2 倍自动产鱼热潮！"
 	else:
-		_action_btn.text = "收进鱼篓 · 下一竿 (%d/%d) [空格]" % [_catches_done + 1, TOTAL_CASTS]
-		_tip_label.text = "好耶！钓到「%s」啦！点击或按空格继续下一竿~" % c_name
+		_action_btn.text = "收进鱼篓 · 下一竿 (%d/%d)" % [_catches_done + 1, TOTAL_CASTS]
+		_tip_label.text = "好耶！钓到「%s」啦！点击继续下一竿~" % c_name
 
 	_refresh_hud()
 
@@ -568,6 +581,7 @@ func _nudge_reel() -> void:
 
 
 func _on_action_btn_down() -> void:
+	_suppress_release_press = false
 	match _phase:
 		Phase.BITE:
 			# P1-11：咬钩瞬间按住按钮直接同步进入按住收线态，不会中断
@@ -580,9 +594,13 @@ func _on_action_btn_down() -> void:
 
 func _on_action_btn_up() -> void:
 	_btn_holding = false
+	_suppress_release_press = false
 
 
 func _on_action_btn_pressed() -> void:
+	if _suppress_release_press:
+		_suppress_release_press = false
+		return
 	match _phase:
 		Phase.CAST:
 			_start_cast()
@@ -722,5 +740,7 @@ func _finish_session(is_full_clear: bool) -> void:
 
 
 func _on_back_pressed() -> void:
+	if _is_finishing:
+		return
 	MiniGameHelper.play_sfx_safe("ui_click")
 	_finish_session(_catches_done >= TOTAL_CASTS)

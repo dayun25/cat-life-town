@@ -331,6 +331,7 @@ static func style_accessible_button(btn: Button, variant: String = "cream", radi
 	btn.add_theme_stylebox_override("normal", StorybookUI.make_button_box(base, StorybookUI.COL_INK, 6, radius, 14.0, 10.0, 3))
 	btn.add_theme_stylebox_override("hover", StorybookUI.make_button_box(hover, StorybookUI.COL_INK, 6, radius, 14.0, 10.0, 4))
 	btn.add_theme_stylebox_override("pressed", StorybookUI.make_button_box(pressed, StorybookUI.COL_INK, 3, radius, 14.0, 12.0, 1))
+	btn.add_theme_stylebox_override("disabled", StorybookUI.make_button_box(StorybookUI.COL_DISABLED_BG, StorybookUI.COL_DISABLED_BORDER, 4, radius, 14.0, 10.0, 0))
 
 	var focus_sb := StyleBoxFlat.new()
 	focus_sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
@@ -347,6 +348,7 @@ static func style_accessible_button(btn: Button, variant: String = "cream", radi
 	btn.add_theme_color_override("font_hover_color", text_col)
 	btn.add_theme_color_override("font_pressed_color", text_col)
 	btn.add_theme_color_override("font_focus_color", text_col)
+	btn.add_theme_color_override("font_disabled_color", StorybookUI.COL_DISABLED_TEXT)
 
 
 ## 在舞台绘制安全字体（避免硬编码 ThemeDB.fallback_font 导致中文缺字，P3-04）

@@ -182,6 +182,7 @@ func start_with_context(ctx: MiniGameContext) -> void:
 	_context = ctx
 	_is_finishing = false
 	_exiting = false
+	_stop_squeeze()
 	_serve_anim = ServeAnim.IDLE
 	_serve_anim_timer = 0.0
 	_pending_eval.clear()
@@ -257,6 +258,11 @@ func _build_recipe_driven_orders() -> void:
 			order["vip_name"] = str(_vip_persona.get("name", "VIP评审"))
 			order["quote"] = "本评审专程来品鉴「%s」，请精准配比、别乱放多余配料哦！" % str(order["title"])
 		_shift_orders.append(order)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		_stop_squeeze()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -344,9 +350,10 @@ func _process(delta: float) -> void:
 		_stage.squeeze_progress = clampf(_squeeze_t, 0.0, 1.0)
 		if _squeeze_t >= 1.0:
 			_is_squeezing = false
+			_squeeze_t = 0.0
 			_stage.squeeze_progress = 0.0
 			_add_bowl_item("cat_strip")
-			Input.vibrate_handheld(25)
+			AudioManager.vibrate(25)
 
 
 func _start_squeeze() -> void:
@@ -357,7 +364,9 @@ func _start_squeeze() -> void:
 
 func _stop_squeeze() -> void:
 	_is_squeezing = false
-	_stage.squeeze_progress = 0.0
+	_squeeze_t = 0.0
+	if _stage != null:
+		_stage.squeeze_progress = 0.0
 
 
 func _get_avail(item_id: String) -> int:
@@ -377,6 +386,7 @@ func _get_missing_items_for_order(order: Dictionary) -> Array[String]:
 
 func _load_current_order() -> void:
 	_is_busy = false
+	_stop_squeeze()
 	_serve_anim = ServeAnim.IDLE
 	_bowl_items.clear()
 	_stage.clear_stage()
@@ -409,7 +419,7 @@ func _load_current_order() -> void:
 	else:
 		_swap_btn.visible = false
 		var chop_req: int = int(_stage.get("chops_required"))
-		_board_tip.text = "点主肉放上砧板，滑动或按空格切 %d 刀入碗；配料精准别乱加哦！" % chop_req
+		_board_tip.text = "点主肉放上砧板，滑动切 %d 刀入碗；按需配料别乱加哦！" % chop_req
 
 	_refresh_shelf_buttons()
 	_refresh_top_status()
@@ -466,7 +476,7 @@ func _select_meat(meat_id: String) -> void:
 	MiniGameHelper.play_sfx_safe("ui_click")
 	_stage.put_meat_on_board(meat_id)
 	var chop_req: int = int(_stage.get("chops_required"))
-	_board_tip.text = "在左侧木砧板上滑动手指或按空格切「%s」（切 %d 刀）！" % [cn, chop_req]
+	_board_tip.text = "在左侧木砧板上滑动手指切「%s」（需 %d 刀）！" % [cn, chop_req]
 
 
 func _on_meat_chopped(meat_id: String) -> void:
@@ -486,7 +496,7 @@ func _add_bowl_item(item_id: String) -> void:
 		_bowl_items.append(item_id)
 		_stage.set_bowl_items(_bowl_items)
 		MiniGameHelper.play_sfx_safe("bowl_plop", -2.0, 0.08)
-		Input.vibrate_handheld(12)
+		AudioManager.vibrate(12)
 		_board_tip.text = "已加入「%s」！" % cn
 		_refresh_shelf_buttons()
 
@@ -494,6 +504,7 @@ func _add_bowl_item(item_id: String) -> void:
 func _on_clear_pressed() -> void:
 	if _is_busy:
 		return
+	_stop_squeeze()
 	MiniGameHelper.play_sfx_safe("ui_click")
 	_bowl_items.clear()
 	_stage.clear_stage()
@@ -515,6 +526,7 @@ func _on_serve_pressed() -> void:
 			return
 
 	_is_busy = true
+	_stop_squeeze()
 	var order: Dictionary = _shift_orders[_order_idx]
 
 	var pending_used: Dictionary = {}
@@ -639,7 +651,7 @@ func _apply_serve_outcome() -> void:
 		MiniGameHelper.play_sfx_safe("coin_earn", -3.0, 0.05)
 
 	_board_tip.text = msg
-	Input.vibrate_handheld(28)
+	AudioManager.vibrate(28)
 	_refresh_top_status()
 
 	_serve_anim = ServeAnim.REACT
@@ -651,6 +663,7 @@ func _finish_shift() -> void:
 		return
 	_is_finishing = true
 	_exiting = true
+	_stop_squeeze()
 
 	var res := MiniGameHelper.build_result(_context, _building_id)
 	if _orders_served > 0:
@@ -677,6 +690,7 @@ func _on_back_pressed() -> void:
 		return
 	_is_finishing = true
 	_exiting = true
+	_stop_squeeze()
 	MiniGameHelper.play_sfx_safe("ui_click")
 
 	# 若正在嗅闻等待期间点退出，不计当前未完成的那一单；若已完成反应计分则正常计入已出餐部分
@@ -722,21 +736,20 @@ func _apply_food_button_icons() -> void:
 
 func _refresh_shelf_buttons() -> void:
 	var specs: Array[Array] = [
-		[_salmon_btn, "salmon", "三文鱼", "[1]"],
-		[_chicken_btn, "chicken", "鸡胸肉", "[2]"],
-		[_duck_btn, "duck", "鸭肉", "[3]"],
-		[_pumpkin_btn, "pumpkin", "蒸南瓜", "[Q]"],
-		[_yolk_btn, "egg_yolk", "熟蛋黄", "[W]"],
-		[_catnip_btn, "catnip", "猫薄荷", "[D]"],
+		[_salmon_btn, "salmon", "三文鱼"],
+		[_chicken_btn, "chicken", "鸡胸肉"],
+		[_duck_btn, "duck", "鸭肉"],
+		[_pumpkin_btn, "pumpkin", "蒸南瓜"],
+		[_yolk_btn, "egg_yolk", "熟蛋黄"],
+		[_catnip_btn, "catnip", "猫薄荷"],
 	]
 	for sp in specs:
 		var btn: Button = sp[0]
 		var iid: String = str(sp[1])
 		var cn: String = str(sp[2])
-		var key_hint: String = str(sp[3])
 		var av: int = _get_avail(iid)
 		if av > 0:
-			btn.text = "%s ×%d %s" % [cn, av, key_hint]
+			btn.text = "%s ×%d" % [cn, av]
 			btn.disabled = false
 		else:
 			btn.text = "%s (缺货)" % cn

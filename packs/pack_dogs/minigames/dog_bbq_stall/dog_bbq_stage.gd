@@ -23,6 +23,16 @@ var _puff_timer: float = 0.0
 var _flip_timer: float = 0.0
 var _serve_flash: Array[float] = [0.0, 0.0, 0.0]
 var _pop_texts: Array[Dictionary] = []
+var _tex_cache: Dictionary = {}
+
+
+func _get_species_tex(sp_id: String) -> Texture2D:
+	var key := "species:" + sp_id
+	if _tex_cache.has(key):
+		return _tex_cache[key] as Texture2D
+	var t := MiniGameHelper.load_species_texture(sp_id)
+	_tex_cache[key] = t
+	return t
 
 
 func trigger_fan_puff() -> void:
@@ -114,7 +124,7 @@ func _draw() -> void:
 	draw_line(Vector2(0.0, counter_y), Vector2(w, counter_y), OUTLINE, 3.5)
 
 	# 3. 3 位跨区顾客（柯基、柴犬、真实贴图串门大橘 / VIP）
-	_draw_customers(w, counter_y, font)
+	_draw_customers(w, awning_h, counter_y, font)
 
 	# 4. 中央炭火烧烤炉 + 3 份菜品 + 刷酱节拍环
 	var grill_rect := Rect2(Vector2(w * 0.06, h * 0.43), Vector2(w * 0.88, h * 0.37))
@@ -133,9 +143,13 @@ func _draw() -> void:
 		draw_string(font, p - Vector2(100.0, 0.0), str(pt["text"]), HORIZONTAL_ALIGNMENT_CENTER, 200.0, 22, col)
 
 
-func _draw_customers(w: float, counter_y: float, font: Font) -> void:
-	var xs: Array[float] = [w * 0.19, w * 0.50, w * 0.81]
-	var card_w: float = w * 0.29
+func _draw_customers(w: float, awning_h: float, counter_y: float, font: Font) -> void:
+	var xs: Array[float] = [w * 0.18, w * 0.50, w * 0.82]
+	var card_w: float = w * 0.30
+	var avail_h: float = maxf(140.0, counter_y - awning_h - 24.0)
+	var card_h: float = clampf(avail_h * 0.84, 150.0, 310.0)
+	var card_top: float = counter_y - card_h - 10.0
+	var sprite_sz: float = clampf(minf(card_w * 0.58, card_h * 0.56), 72.0, 154.0)
 
 	for i in range(3):
 		var g: Dictionary = guests_info[i] if i < guests_info.size() else {
@@ -152,26 +166,27 @@ func _draw_customers(w: float, counter_y: float, font: Font) -> void:
 		else:
 			bounce = sin(_anim_t * 2.5 + float(i) * 1.4) * 2.5
 
-		# 当前焦点顾客高亮托卡
+		# 当前焦点顾客高亮托卡（紧贴顾客区域，不在长竖屏上拉成过长空框）
 		if is_active:
-			var hi := Rect2(Vector2(cx - card_w * 0.48, counter_y * 0.19), Vector2(card_w * 0.96, counter_y * 0.78))
-			draw_rect(hi, Color("#FFF9E2", 0.78), true)
-			draw_rect(hi, Color("#D9822B"), false, 3.0)
+			var hi := Rect2(Vector2(cx - card_w * 0.49, card_top), Vector2(card_w * 0.98, card_h))
+			draw_rect(hi, Color("#FFF9E2", 0.86), true)
+			draw_rect(hi, Color("#D9822B"), false, 3.5)
 
-		var base := Vector2(cx, counter_y - 34.0 + bounce)
-		var sprite_sz: float = clampf(minf(w * 0.18, counter_y * 0.52), 56.0, 118.0)
+		var text_block_h: float = 64.0
+		var sprite_bottom_y: float = counter_y - text_block_h + bounce
+		var base := Vector2(cx, sprite_bottom_y)
 		var sp_id: String = str(g.get("species_id", "cat_orange"))
-		var tex: Texture2D = MiniGameHelper.load_species_texture(sp_id)
+		var tex: Texture2D = _get_species_tex(sp_id)
 
 		if tex != null:
-			var rect := Rect2(base + Vector2(-sprite_sz * 0.5, -sprite_sz * 0.86), Vector2(sprite_sz, sprite_sz))
+			var rect := Rect2(base + Vector2(-sprite_sz * 0.5, -sprite_sz), Vector2(sprite_sz, sprite_sz))
 			draw_texture_rect(tex, rect, false)
 		else:
-			draw_circle(base + Vector2(0.0, -sprite_sz * 0.42), sprite_sz * 0.34, Color("#F2A65A"))
-			draw_arc(base + Vector2(0.0, -sprite_sz * 0.42), sprite_sz * 0.34, 0.0, TAU, 24, OUTLINE, 3.0, true)
+			draw_circle(base + Vector2(0.0, -sprite_sz * 0.45), sprite_sz * 0.34, Color("#F2A65A"))
+			draw_arc(base + Vector2(0.0, -sprite_sz * 0.45), sprite_sz * 0.34, 0.0, TAU, 24, OUTLINE, 3.0, true)
 
 		if bool(g.get("is_vip", false)):
-			var cr := base + Vector2(0.0, -sprite_sz * 0.88)
+			var cr := base + Vector2(0.0, -sprite_sz - 2.0)
 			draw_colored_polygon(PackedVector2Array([
 				cr + Vector2(-15, 6), cr + Vector2(-12, -8), cr + Vector2(-4, 0),
 				cr + Vector2(0, -12), cr + Vector2(4, 0), cr + Vector2(12, -8), cr + Vector2(15, 6)
@@ -181,13 +196,13 @@ func _draw_customers(w: float, counter_y: float, font: Font) -> void:
 				cr + Vector2(0, -12), cr + Vector2(4, 0), cr + Vector2(12, -8), cr + Vector2(15, 6), cr + Vector2(-15, 6)
 			]), OUTLINE, 2.0, true)
 
-		# 顾客标签 + 熟度偏好文字
+		# 顾客标签 + 熟度偏好文字（与柜台黑线留足安全距离）
 		var title_line := str(g.get("name", "小伙伴"))
 		if bool(g.get("is_vip", false)):
 			title_line = "★VIP " + title_line
 		var pref_line := "✓ 已满足" if bone_done[i] else "%s · %s" % [str(g.get("recipe_name", "烤骨")), str(g.get("pref_label", ""))]
-		draw_string(font, Vector2(cx - card_w * 0.48, counter_y - 18.0), title_line, HORIZONTAL_ALIGNMENT_CENTER, card_w * 0.96, 16, OUTLINE)
-		draw_string(font, Vector2(cx - card_w * 0.48, counter_y - 2.0), pref_line, HORIZONTAL_ALIGNMENT_CENTER, card_w * 0.96, 15, Color("#2E7A4B") if bone_done[i] else Color("#B54B1F"))
+		draw_string(font, Vector2(cx - card_w * 0.48, counter_y - 40.0), title_line, HORIZONTAL_ALIGNMENT_CENTER, card_w * 0.96, 19, OUTLINE)
+		draw_string(font, Vector2(cx - card_w * 0.48, counter_y - 16.0), pref_line, HORIZONTAL_ALIGNMENT_CENTER, card_w * 0.96, 18, Color("#2E7A4B") if bone_done[i] else Color("#B54B1F"))
 
 		if bone_done[i] or _serve_flash[i] > 0.0:
 			for k in range(3):
@@ -253,7 +268,7 @@ func _draw_charcoal_grill(rect: Rect2, font: Font) -> void:
 		inner.position.x + inner.size.x * 0.50,
 		inner.position.x + inner.size.x * 0.80,
 	]
-	var bone_scale: float = clampf(inner.size.x / 660.0, 0.62, 1.18)
+	var bone_scale: float = clampf(inner.size.x / 580.0, 0.70, 1.30)
 	for i in range(3):
 		var flip_lift: float = sin((_flip_timer / 0.34) * PI) * 24.0 if _flip_timer > 0.0 and i == active_bone_idx and not bone_done[i] else 0.0
 		var pos := Vector2(bone_xs[i], bone_y - flip_lift)
@@ -347,13 +362,13 @@ func _draw_doneness_gauge(rect: Rect2, font: Font) -> void:
 	draw_rect(rect, OUTLINE, false, 3.5)
 
 	# 清晰色盲友好文字标记（未熟 / ★目标熟度★ / 过焦）
-	draw_string(font, Vector2(rect.position.x + 8.0, rect.get_center().y + 7.0), "未熟", HORIZONTAL_ALIGNMENT_LEFT, 60.0, 17, OUTLINE)
-	draw_string(font, Vector2(rect.position.x + raw_w, rect.get_center().y + 7.0), "★ %s ★" % str(g.get("pref_label", "目标区")), HORIZONTAL_ALIGNMENT_CENTER, target_w, 17, OUTLINE)
-	if over_w > 46.0:
-		draw_string(font, Vector2(rect.end.x - 46.0, rect.get_center().y + 7.0), "过焦", HORIZONTAL_ALIGNMENT_RIGHT, 40.0, 17, Color("#FFFDF8"))
+	draw_string(font, Vector2(rect.position.x + 18.0, rect.get_center().y + 7.0), "未熟", HORIZONTAL_ALIGNMENT_LEFT, 68.0, 19, OUTLINE)
+	draw_string(font, Vector2(rect.position.x + raw_w, rect.get_center().y + 7.0), "★ %s ★" % str(g.get("pref_label", "目标区")), HORIZONTAL_ALIGNMENT_CENTER, target_w, 20, OUTLINE)
+	if over_w > 54.0:
+		draw_string(font, Vector2(rect.end.x - 56.0, rect.get_center().y + 7.0), "过焦", HORIZONTAL_ALIGNMENT_RIGHT, 48.0, 19, Color("#FFFDF8"))
 
 	# 顶部炭火活力小标
-	draw_string(font, Vector2(rect.position.x, rect.position.y - 8.0), "炭火活力: %d%% %s" % [int(round(heat)), "(旺火炙烤!)" if heat >= 30.0 else "(偏暗，请按住鼓风!)"], HORIZONTAL_ALIGNMENT_LEFT, rect.size.x, 16, OUTLINE)
+	draw_string(font, Vector2(rect.position.x, rect.position.y - 12.0), "炭火活力: %d%% %s" % [int(round(heat)), "(旺火炙烤!)" if heat >= 30.0 else "(偏暗，请按住鼓风!)"], HORIZONTAL_ALIGNMENT_LEFT, rect.size.x, 19, OUTLINE)
 
 	# 当前熟度指针
 	var px: float = rect.position.x + rect.size.x * cur_p

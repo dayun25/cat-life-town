@@ -177,6 +177,12 @@ func _pick_recipe_for_slot(slot_idx: int) -> String:
 	return _unlocked_recipe_ids[idx]
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		_holding_fan = false
+		_key_fanning = false
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if _is_finished:
 		return
@@ -191,10 +197,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		if ke.pressed and not ke.echo:
 			accept_event()
 			_key_fanning = true
-			_on_fan_down()
+			_trigger_fan_burst()
 		elif not ke.pressed:
 			_key_fanning = false
-			_on_fan_up()
 		return
 	if not ke.pressed or ke.echo:
 		return
@@ -255,16 +260,20 @@ func _is_glaze_rhythm_sweet() -> bool:
 	return _rhythm_t >= 0.58 and _rhythm_t <= 0.88
 
 
+func _trigger_fan_burst() -> void:
+	_heat = minf(100.0, _heat + 12.0)
+	MiniGameHelper.play_sfx_safe("dryer_wind", -5.0, 0.12, 0.22)
+	MiniGameHelper.play_sfx_safe("grill_sizzle", -4.0, 0.08, 0.25)
+	AudioManager.vibrate(12)
+	if _stage.has_method("trigger_fan_puff"):
+		_stage.call("trigger_fan_puff")
+
+
 func _on_fan_down() -> void:
 	if not _running or _celebrating:
 		return
 	_holding_fan = true
-	_heat = minf(100.0, _heat + 12.0)
-	MiniGameHelper.play_sfx_safe("dryer_wind", -5.0, 0.12, 0.22)
-	MiniGameHelper.play_sfx_safe("grill_sizzle", -4.0, 0.08, 0.25)
-	Input.vibrate_handheld(12)
-	if _stage.has_method("trigger_fan_puff"):
-		_stage.call("trigger_fan_puff")
+	_trigger_fan_burst()
 
 
 func _on_fan_up() -> void:
@@ -285,7 +294,7 @@ func _on_glaze_pressed() -> void:
 	_bone_progress[_active_bone_idx] = minf(100.0, _bone_progress[_active_bone_idx] + boost_p)
 	MiniGameHelper.play_sfx_safe("bowl_plop", -2.0, 0.08)
 	MiniGameHelper.play_sfx_safe("grill_sizzle", -2.5, 0.06)
-	Input.vibrate_handheld(18)
+	AudioManager.vibrate(18)
 	if _stage.has_method("trigger_glaze_flash"):
 		_stage.call("trigger_glaze_flash", _active_bone_idx, "★ 黄金节拍刷酱!" if on_beat else "刷上秘制蜜汁!")
 	if on_beat:
@@ -301,7 +310,7 @@ func _on_flip_pressed() -> void:
 	_heat = maxf(10.0, _heat - 14.0)
 	_bone_flipped[_active_bone_idx] = true
 	MiniGameHelper.play_sfx_safe("grill_flip", -1.5, 0.08)
-	Input.vibrate_handheld(14)
+	AudioManager.vibrate(14)
 	if _stage.has_method("trigger_flip_anim"):
 		_stage.call("trigger_flip_anim")
 	_tip_label.text = "啪嗒漂亮翻面锁汁！炭火降温 -14%，两面受热更均匀！"
@@ -359,7 +368,7 @@ func _on_serve_pressed() -> void:
 	_total_stars += star_gain
 	_total_coins += dish_coins
 
-	Input.vibrate_handheld(24)
+	AudioManager.vibrate(24)
 	if star_gain >= 3:
 		MiniGameHelper.play_sfx_safe("cat_happy", -1.5, 0.06)
 		MiniGameHelper.play_sfx_safe("stage_sparkle", -2.0, 0.04)
@@ -413,7 +422,7 @@ func _refresh_hud() -> void:
 		var in_zone: bool = cur_p >= float(g["target_min"]) and cur_p <= float(g["target_max"])
 		_target_label.text = "★ 达标快起锅!" if in_zone else "目标:%s (%d%%)" % [str(g["pref_label"]), int(round(cur_p))]
 		_target_label.add_theme_color_override("font_color", Color("#1F6E3E") if in_zone else Color("#A85212"))
-		_serve_btn.text = "★ 完美起锅! [回车]" if in_zone else "起锅上菜 (%d%%) [回车]" % int(round(cur_p))
+		_serve_btn.text = "★ 完美起锅!" if in_zone else "起锅上菜 (%d%%)" % int(round(cur_p))
 	else:
 		_target_label.text = "全部完成!"
 
@@ -421,7 +430,7 @@ func _refresh_hud() -> void:
 		_glaze_btn.text = "刷蜜汁 (%.1fs)" % _glaze_cd
 		_glaze_btn.disabled = true
 	else:
-		_glaze_btn.text = "★ 黄金节拍刷蜜汁 [G]" if _is_glaze_rhythm_sweet() else "节拍刷蜜汁 [G]"
+		_glaze_btn.text = "★ 黄金节拍刷蜜汁" if _is_glaze_rhythm_sweet() else "节拍刷蜜汁"
 		_glaze_btn.disabled = false
 	_cool_btn.disabled = _flip_cd > 0.0
 

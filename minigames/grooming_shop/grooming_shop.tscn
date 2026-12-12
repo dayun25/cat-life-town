@@ -35,12 +35,12 @@ grow_vertical = 2
 theme_override_constants/separation = 10
 
 [node name="TopBar" type="HBoxContainer" parent="RootVBox"]
-custom_minimum_size = Vector2(0, 66)
+custom_minimum_size = Vector2(0, 74)
 layout_mode = 2
 theme_override_constants/separation = 12
 
 [node name="BackBtn" type="Button" parent="RootVBox/TopBar"]
-custom_minimum_size = Vector2(156, 60)
+custom_minimum_size = Vector2(168, 70)
 layout_mode = 2
 theme_override_font_sizes/font_size = 22
 text = "← 回小镇"
@@ -68,7 +68,7 @@ autowrap_mode = 3
 
 [node name="PackageRow" type="HBoxContainer" parent="RootVBox"]
 visible = false
-custom_minimum_size = Vector2(0, 50)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
 theme_override_constants/separation = 10
 alignment = 1
@@ -117,7 +117,7 @@ custom_minimum_size = Vector2(0, 56)
 layout_mode = 2
 theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
 theme_override_font_sizes/font_size = 22
-text = "拖动花洒（或按住空格键）把小猫打湿~"
+text = "在猫咪身上滑动花洒，先把毛发打湿~"
 horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 3
@@ -162,21 +162,21 @@ custom_minimum_size = Vector2(0, 84)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 22
-text = "红领结 [1]"
+text = "红领结"
 
 [node name="BellBtn" type="Button" parent="RootVBox/BottomStack/AccessoryRow"]
 custom_minimum_size = Vector2(0, 84)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 22
-text = "金铃铛 [2]"
+text = "金铃铛"
 
 [node name="FlowerBtn" type="Button" parent="RootVBox/BottomStack/AccessoryRow"]
 custom_minimum_size = Vector2(0, 84)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 22
-text = "小花瓣 [3]"
+text = "小花瓣"
 
 [node name="CrownBtn" type="Button" parent="RootVBox/BottomStack/AccessoryRow"]
 visible = false
@@ -184,12 +184,12 @@ custom_minimum_size = Vector2(0, 84)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 22
-text = "皇家皇冠 [4]"
+text = "皇家皇冠"
 
 [node name="AdoptBtn" type="Button" parent="RootVBox/BottomStack"]
 visible = false
 custom_minimum_size = Vector2(0, 88)
 layout_mode = 2
 theme_override_font_sizes/font_size = 24
-text = "欢迎入住猫咪小镇！[回车]"
+text = "欢迎入住猫咪小镇！"
 autowrap_mode = 3

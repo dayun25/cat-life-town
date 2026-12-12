@@ -17,6 +17,7 @@ var _last_slash_time: float = -1.0
 var _slash_points: PackedVector2Array = PackedVector2Array()
 var _slash_fade: float = 0.0
 var _is_swiping: bool = false
+var _active_touch_idx: int = -1
 
 var bowl_items: Array[String] = [] # e.g. ["salmon", "egg_yolk", "cat_strip", "catnip"]
 var squeeze_progress: float = 0.0 # 0..1 长按挤猫条实时视觉
@@ -35,6 +36,21 @@ func _get_tex(path: String) -> Texture2D:
 		return t
 	_tex_cache[path] = null
 	return null
+
+
+func _get_species_tex(sp_id: String) -> Texture2D:
+	var key := "species:" + sp_id
+	if _tex_cache.has(key):
+		return _tex_cache[key] as Texture2D
+	var t := MiniGameHelper.load_species_texture(sp_id)
+	_tex_cache[key] = t
+	return t
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		_is_swiping = false
+		_active_touch_idx = -1
 
 
 func set_customer(species: SpeciesData, is_vip: bool = false) -> void:
@@ -66,6 +82,8 @@ func play_reaction(state: String) -> void:
 func put_meat_on_board(meat_id: String) -> void:
 	board_meat = meat_id
 	chop_count = 0
+	_is_swiping = false
+	_active_touch_idx = -1
 	queue_redraw()
 
 
@@ -77,6 +95,8 @@ func set_bowl_items(items: Array[String]) -> void:
 func clear_stage() -> void:
 	board_meat = ""
 	chop_count = 0
+	_is_swiping = false
+	_active_touch_idx = -1
 	bowl_items.clear()
 	squeeze_progress = 0.0
 	queue_redraw()
@@ -96,7 +116,7 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if board_meat == "" or reaction_state != "waiting":
 		return
-	var board_rect := _get_board_rect()
+	var board_rect := _get_board_rect().grow(18.0)
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
@@ -113,24 +133,31 @@ func _gui_input(event: InputEvent) -> void:
 			if _slash_points.size() > 14:
 				_slash_points.remove_at(0)
 			_slash_fade = 1.0
-			if mm.relative.length() > 10.0 and (_anim_t - _last_slash_time) > 0.16:
+			if mm.relative.length() > 8.0 and (_anim_t - _last_slash_time) > 0.16:
 				_register_chop()
 	elif event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
-		if t.pressed and board_rect.has_point(t.position):
-			_is_swiping = true
-			_slash_points = PackedVector2Array([t.position])
-			_slash_fade = 1.0
-		elif not t.pressed:
+		if t.pressed:
+			if (_active_touch_idx == -1 or _active_touch_idx == t.index) and board_rect.has_point(t.position):
+				_active_touch_idx = t.index
+				_is_swiping = true
+				_slash_points = PackedVector2Array([t.position])
+				_slash_fade = 1.0
+		elif t.index == _active_touch_idx:
+			_active_touch_idx = -1
 			_is_swiping = false
-	elif event is InputEventScreenDrag and _is_swiping:
+	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
-		if board_rect.has_point(d.position):
+		if _active_touch_idx == -1 and board_rect.has_point(d.position):
+			_active_touch_idx = d.index
+			_is_swiping = true
+			_slash_points = PackedVector2Array([d.position])
+		if _is_swiping and d.index == _active_touch_idx and board_rect.has_point(d.position):
 			_slash_points.append(d.position)
 			if _slash_points.size() > 14:
 				_slash_points.remove_at(0)
 			_slash_fade = 1.0
-			if d.relative.length() > 10.0 and (_anim_t - _last_slash_time) > 0.16:
+			if d.relative.length() > 8.0 and (_anim_t - _last_slash_time) > 0.16:
 				_register_chop()
 
 
@@ -138,12 +165,13 @@ func _register_chop() -> void:
 	_last_slash_time = _anim_t
 	chop_count += 1
 	MiniGameHelper.play_sfx_safe("chop_meat", -1.5, 0.09)
-	Input.vibrate_handheld(15)
+	AudioManager.vibrate(15)
 	if chop_count >= chops_required:
 		var finished_meat := board_meat
 		board_meat = ""
 		chop_count = 0
 		_is_swiping = false
+		_active_touch_idx = -1
 		meat_chopped.emit(finished_meat)
 
 
@@ -213,7 +241,7 @@ func _draw_customer_cat(base_pos: Vector2) -> void:
 			rot = -0.10
 
 	var sp_id := customer_species.species_id if customer_species else "cat_ragdoll"
-	var cat_tex := MiniGameHelper.load_species_texture(sp_id)
+	var cat_tex := _get_species_tex(sp_id)
 	var sc := _stage_scale()
 
 	if cat_tex != null:
@@ -247,13 +275,13 @@ func _draw_customer_cat(base_pos: Vector2) -> void:
 
 	# 情绪粒子与演出贴纸
 	if reaction_state == "bury":
-		var scratch_x := sin(reaction_time * 24.0) * 20.0
-		var paw_pos := base_pos + Vector2(68.0 + scratch_x, -16.0)
+		var scratch_x := sin(reaction_time * 24.0) * 20.0 * sc
+		var paw_pos := base_pos + Vector2(68.0 * sc + scratch_x, -16.0 * sc)
 		var primary := customer_species.primary_color if customer_species else Color("#F5EFE6")
-		draw_circle(paw_pos, 15.0, primary)
-		draw_arc(paw_pos, 15.0, 0.0, TAU, 16, OUTLINE, 2.5, true)
+		draw_circle(paw_pos, 15.0 * sc, primary)
+		draw_arc(paw_pos, 15.0 * sc, 0.0, TAU, 16, OUTLINE, 2.5, true)
 		# 嫌弃井字/生气质感标记
-		var ang_p := base_pos + Vector2(64, -152)
+		var ang_p := base_pos + Vector2(64.0 * sc, -152.0 * sc)
 		draw_line(ang_p + Vector2(-10, -4), ang_p + Vector2(10, -4), Color("#D94E28"), 3.5)
 		draw_line(ang_p + Vector2(-10, 4), ang_p + Vector2(10, 4), Color("#D94E28"), 3.5)
 		draw_line(ang_p + Vector2(-4, -10), ang_p + Vector2(-4, 10), Color("#D94E28"), 3.5)
@@ -316,49 +344,49 @@ func _draw_cat_bowl(center: Vector2) -> void:
 		draw_arc(center, 66.0 * sc, 0.0, TAU, 36, OUTLINE, 2.5, true)
 
 	# 层叠渲染碗里已放食材（在碗口奶油区域内整齐呈现）
-	var food_center := center + Vector2(0, -14)
+	var food_center := center + Vector2(0, -14.0 * sc)
 	for idx in range(bowl_items.size()):
 		var item: String = bowl_items[idx]
 		var ang := float(idx) * 1.35
-		var pos := food_center + Vector2(cos(ang) * 28.0, sin(ang) * 16.0) if idx > 0 else food_center
+		var pos := food_center + Vector2(cos(ang) * 28.0 * sc, sin(ang) * 16.0 * sc) if idx > 0 else food_center
 		match item:
 			"salmon", "chicken", "duck", "pumpkin":
 				var ftex := _get_tex("res://assets/textures/food/food_%s.png" % item)
 				if ftex != null:
-					var fsz := Vector2(72, 72)
+					var fsz := Vector2(72, 72) * sc
 					draw_texture_rect(ftex, Rect2(pos - fsz * 0.5, fsz), false)
 				else:
-					draw_circle(pos, 18.0, _meat_color(item))
-					draw_arc(pos, 18.0, 0.0, TAU, 16, OUTLINE, 2.0, true)
+					draw_circle(pos, 18.0 * sc, _meat_color(item))
+					draw_arc(pos, 18.0 * sc, 0.0, TAU, 16, OUTLINE, 2.0, true)
 			"egg_yolk":
-				draw_circle(pos, 17.0, Color("#FFD24C"))
-				draw_circle(pos + Vector2(-5, -5), 5.0, Color("#FFF6CC", 0.85))
-				draw_arc(pos, 17.0, 0.0, TAU, 18, OUTLINE, 2.2, true)
+				draw_circle(pos, 17.0 * sc, Color("#FFD24C"))
+				draw_circle(pos + Vector2(-5, -5) * sc, 5.0 * sc, Color("#FFF6CC", 0.85))
+				draw_arc(pos, 17.0 * sc, 0.0, TAU, 18, OUTLINE, 2.2, true)
 			"carrot":
-				draw_rect(Rect2(pos - Vector2(13, 13), Vector2(26, 26)), Color("#EB6E34"), true)
-				draw_rect(Rect2(pos - Vector2(13, 13), Vector2(26, 26)), OUTLINE, false, 2.2)
+				draw_rect(Rect2(pos - Vector2(13, 13) * sc, Vector2(26, 26) * sc), Color("#EB6E34"), true)
+				draw_rect(Rect2(pos - Vector2(13, 13) * sc, Vector2(26, 26) * sc), OUTLINE, false, 2.2)
 			"cat_strip":
 				var spiral := PackedVector2Array()
 				for s in range(28):
 					var t := float(s) / 27.0
 					var a := t * TAU * 2.2
-					var rad := t * 38.0
+					var rad := t * 38.0 * sc
 					spiral.append(food_center + Vector2(cos(a) * rad, sin(a) * rad * 0.65))
-				draw_polyline(spiral, Color("#E7A87C"), 7.5, true)
+				draw_polyline(spiral, Color("#E7A87C"), 7.5 * sc, true)
 			"freeze_dried":
 				for d in range(6):
-					var dp := food_center + Vector2(-34 + d * 13, -12 + (d % 3) * 11)
-					draw_rect(Rect2(dp, Vector2(9, 9)), Color("#F5E2C8"), true)
-					draw_rect(Rect2(dp, Vector2(9, 9)), OUTLINE, false, 1.4)
+					var dp := food_center + Vector2((-34 + d * 13) * sc, (-12 + (d % 3) * 11) * sc)
+					draw_rect(Rect2(dp, Vector2(9, 9) * sc), Color("#F5E2C8"), true)
+					draw_rect(Rect2(dp, Vector2(9, 9) * sc), OUTLINE, false, 1.4)
 			"catnip":
 				for n in range(5):
-					var np := food_center + Vector2(-28 + n * 14, 6 - (n % 2) * 16)
-					draw_circle(np, 6.5, Color("#66B366"))
-					draw_arc(np, 6.5, 0.0, TAU, 12, OUTLINE, 1.4, true)
+					var np := food_center + Vector2((-28 + n * 14) * sc, (6 - (n % 2) * 16) * sc)
+					draw_circle(np, 6.5 * sc, Color("#66B366"))
+					draw_arc(np, 6.5 * sc, 0.0, TAU, 12, OUTLINE, 1.4, true)
 
 	# 长按挤猫条实时反馈弧
 	if squeeze_progress > 0.0:
-		draw_arc(center, 102.0, -PI * 0.5, -PI * 0.5 + TAU * squeeze_progress, 28, Color("#E7A87C"), 7.0, true)
+		draw_arc(center, 102.0 * sc, -PI * 0.5, -PI * 0.5 + TAU * squeeze_progress, 28, Color("#E7A87C"), 7.0, true)
 
 
 func _meat_color(meat_id: String) -> Color:

@@ -101,7 +101,7 @@ func start_with_context(ctx: MiniGameContext) -> void:
 		_stage.call("reset_stage")
 	_stage.set("is_festival", _is_festival)
 	_title_label.text = "暖汤柚子温泉屋 Lv.%d" % _shop_level
-	_tip_label.text = "观察三只水豚姿态：微抖淋暖汤 [1]、脸红敷凉巾 [2]、打盹点池中柚子叠头顶 [3]！"
+	_tip_label.text = "观察水豚心愿：点下方按钮、直接点水豚或气泡，也可点池中漂浮柚子来照料！"
 	_sync_stage()
 	_refresh_hud()
 
@@ -263,7 +263,7 @@ func _perform_care_action(care_kind: String, from_pos: Vector2 = Vector2.ZERO, f
 		"yuzu_stack":
 			MiniGameHelper.play_sfx_safe("bowl_plop", -2.0, 0.08)
 			MiniGameHelper.play_sfx_safe("stage_sparkle", -2.0, 0.06)
-	Input.vibrate_handheld(16)
+	AudioManager.vibrate(16)
 
 	var cn_care := "暖汤淋浴" if care_kind == "warm_ladle" else ("凉巾舒缓" if care_kind == "cool_towel" else "稳稳叠柚子")
 	if _stage.has_method("trigger_care_fx"):
@@ -290,7 +290,7 @@ func _on_photo_pressed() -> void:
 		_stage.call("trigger_photo_flash")
 	MiniGameHelper.play_sfx_safe("stage_sparkle", -1.0, 0.03)
 	MiniGameHelper.play_sfx_safe("coin_earn", -1.2, 0.04)
-	Input.vibrate_handheld(26)
+	AudioManager.vibrate(26)
 	_tip_label.text = "咔嚓！留下了暖呼呼的水豚柚子温泉合照！"
 	_sync_stage()
 

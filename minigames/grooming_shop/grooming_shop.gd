@@ -106,7 +106,7 @@ func start_with_context(ctx: MiniGameContext) -> void:
 
 	var cname := _stray_species.display_name if _stray_species else "流浪小猫"
 	_status_label.text = "蓬松洗护屋 Lv.%d  |  救助「%s」" % [_shop_level, cname]
-	_tip_label.text = "步骤 1/4：在「%s」身上拖动花洒（或按住空格键）打湿毛发~" % cname
+	_tip_label.text = "步骤 1/4：在「%s」身上滑动花洒打湿毛发~" % cname
 	_highlight_step(0)
 	_refresh_info_banner()
 
@@ -172,16 +172,16 @@ func _rebuild_package_buttons() -> void:
 	for pid in _unlocked_packages:
 		var spec: Dictionary = PACKAGE_SPECS[pid]
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(0, 48)
+		btn.custom_minimum_size = Vector2(0, 70)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.add_theme_font_size_override("font_size", 18)
+		btn.add_theme_font_size_override("font_size", 19)
 		var affordable: bool = _can_afford_package(pid)
 		var iid: String = str(spec["item_id"])
 		var label_txt: String = str(spec["name"])
 		if not iid.is_empty():
 			var cnt: int = MiniGameHelper.get_virtual_count(_initial_stock, {}, 0, iid)
 			var cn: String = "薄荷" if iid == "catnip" else "蛋黄"
-			label_txt += "(%s×%d)" % [cn, cnt]
+			label_txt += "(%s%d)" % [cn, cnt]
 		if pid == _selected_package_id:
 			label_txt = "★ " + label_txt
 		btn.text = label_txt
@@ -201,6 +201,12 @@ func _apply_package_selection(pkg_id: String) -> void:
 	var spec: Dictionary = PACKAGE_SPECS.get(pkg_id, PACKAGE_SPECS["groom_bubble_bath"])
 	if _stage.has_method("set_spa_theme"):
 		_stage.call("set_spa_theme", str(spec["theme"]))
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		if _stage != null and _stage.has_method("set_key_sweeping"):
+			_stage.call("set_key_sweeping", false)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -249,13 +255,13 @@ func _on_progress_updated(clean_pct: float, fluff_pct: float) -> void:
 func _on_stage_completed(finished_stage_idx: int) -> void:
 	match finished_stage_idx:
 		0:
-			_tip_label.text = "步骤 2/4：涂上香波！来回揉搓（或按住空格）搓出绵密泡泡~"
+			_tip_label.text = "步骤 2/4：涂上香波，在身上来回揉搓起泡~"
 			_highlight_step(1)
 		1:
-			_tip_label.text = "步骤 3/4：拖动花洒冲走所有泡泡和泥点！"
+			_tip_label.text = "步骤 3/4：滑动花洒冲净所有泡泡和泥点！"
 			_highlight_step(2)
 		2:
-			_tip_label.text = "步骤 4/4：按住吹风机扫过全身，把小猫吹成圆滚滚大毛球！"
+			_tip_label.text = "步骤 4/4：按住并滑动吹风机，把毛发吹蓬松！"
 			_highlight_step(3)
 		3:
 			_stage.call("set_key_sweeping", false)
@@ -275,7 +281,7 @@ func _pick_accessory(acc_id: String, acc_cn: String) -> void:
 	_finished_rescue = true
 	var cname := _stray_species.display_name if _stray_species else "小猫"
 	var base_price: int = _compute_service_coins()
-	_adopt_btn.text = "欢迎「%s」入住小镇！(+%d 小鱼干 & 佩戴%s) [回车]" % [cname, base_price, acc_cn]
+	_adopt_btn.text = "欢迎「%s」入住！(+%d 小鱼干 · %s)" % [cname, base_price, acc_cn]
 	_tip_label.text = "「%s」戴上%s后超级开心，决定留在你的猫咪小镇啦！" % [cname, acc_cn]
 
 

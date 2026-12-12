@@ -24,6 +24,16 @@ var _sparkles: Array[Dictionary] = []
 var _pop_texts: Array[Dictionary] = []
 var _ladle_fx: Array[Dictionary] = [] # {pos, kind, life, max_life}
 var _next_yuzu_id: int = 1
+var _tex_cache: Dictionary = {}
+
+
+func _get_species_tex(sp_id: String) -> Texture2D:
+	var key := "species:" + sp_id
+	if _tex_cache.has(key):
+		return _tex_cache[key] as Texture2D
+	var t := MiniGameHelper.load_species_texture(sp_id)
+	_tex_cache[key] = t
+	return t
 
 
 func _ready() -> void:
@@ -156,10 +166,11 @@ func _gui_input(event: InputEvent) -> void:
 			_spawn_timer = minf(_spawn_timer, 0.5)
 		return
 
-	# 2. 否则检测是否直接点击某只水豚进行快捷照料
+	# 2. 否则检测是否直接点击某只水豚或其头顶心愿气泡进行快捷照料
 	for c_i in range(3):
 		var cpos: Vector2 = _get_capy_pos(c_i)
-		if tap_pos.distance_to(cpos) <= clampf(size.x * 0.14, 58.0, 110.0):
+		var bubble_r: Rect2 = _get_wish_bubble_rect(c_i).grow(12.0)
+		if tap_pos.distance_to(cpos) <= clampf(size.x * 0.14, 62.0, 118.0) or bubble_r.has_point(tap_pos):
 			accept_event()
 			capybara_tapped.emit(c_i)
 			return
@@ -219,6 +230,23 @@ func _get_capy_pos(idx: int) -> Vector2:
 	var ys: Array[float] = [0.46, 0.42, 0.46]
 	var ci := clampi(idx, 0, 2)
 	return Vector2(pool.position.x + pool.size.x * xs[ci], pool.position.y + pool.size.y * ys[ci])
+
+
+func _get_capy_size() -> float:
+	var inner := _get_pool_rect().grow(-16.0)
+	return clampf(minf(inner.size.x * 0.26, inner.size.y * 0.46), 88.0, 164.0)
+
+
+func _get_wish_bubble_rect(idx: int) -> Rect2:
+	var pool := _get_pool_rect()
+	var center: Vector2 = _get_capy_pos(idx)
+	var capy_sz: float = _get_capy_size()
+	var yuzus: int = int(capybaras[idx].get("yuzus", 0)) if idx < capybaras.size() else 0
+	var stack_lift: float = float(mini(yuzus, MAX_VISIBLE_STACK)) * 16.0
+	var b_w: float = 122.0
+	var b_h: float = 44.0
+	var by: float = maxf(pool.position.y + 22.0, center.y - capy_sz * 0.74 - stack_lift - b_h * 0.5)
+	return Rect2(Vector2(center.x - b_w * 0.5, by), Vector2(b_w, b_h))
 
 
 func _get_head_stack_pos(capy_idx: int, stack_idx: int) -> Vector2:
@@ -346,7 +374,7 @@ func _draw_onsen_pool(pool_rect: Rect2, font: Font) -> void:
 		]), Color(1.0, 1.0, 1.0, alpha), 5.0, true)
 
 	# 3 只姿态各异的水豚！
-	var capy_sz: float = clampf(minf(inner.size.x * 0.26, inner.size.y * 0.46), 88.0, 164.0)
+	var capy_sz: float = _get_capy_size()
 	for i in range(3):
 		var c: Dictionary = capybaras[i] if i < capybaras.size() else {
 			"name": "水豚", "species_id": "capybara_yuzu", "mood_need": "bliss", "yuzus": 0, "happy_t": 0.0, "is_vip": false
@@ -363,6 +391,13 @@ func _draw_onsen_pool(pool_rect: Rect2, font: Font) -> void:
 			var tx: float = float(s) / 24.0
 			wave_pts.append(Vector2(lerpf(inner.position.x + 6.0, inner.end.x - 6.0, tx), front_y + sin(_anim_t * 2.6 + tx * 12.0) * 3.0))
 		draw_polyline(wave_pts, Color(0.94, 0.99, 1.0, 0.85), 3.0, true)
+
+	# 名字标签置于前景水波之上，确保三只水豚名牌在任意比例下清晰一致
+	for i in range(3):
+		var c: Dictionary = capybaras[i] if i < capybaras.size() else {
+			"name": "水豚", "species_id": "capybara_yuzu", "mood_need": "bliss", "yuzus": 0, "happy_t": 0.0, "is_vip": false
+		}
+		_draw_capybara_name_tag(i, c, capy_sz, font)
 
 	# 前池漂浮柚子（可点击直接分配给正在打盹想要柚子的水豚！）
 	var any_wants_yuzu := false
@@ -404,7 +439,7 @@ func _draw_capybara_guest(idx: int, c: Dictionary, capy_sz: float, font: Font) -
 	draw_arc(Vector2.ZERO, capy_sz * 0.48, 0.0, TAU, 24, Color(0.95, 1.0, 1.0, 0.55), 2.5, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	var tex := MiniGameHelper.load_species_texture(str(c.get("species_id", "capybara_yuzu")))
+	var tex := _get_species_tex(str(c.get("species_id", "capybara_yuzu")))
 	draw_set_transform(draw_pos, 0.0, scale_v)
 	if tex != null:
 		draw_texture_rect(tex, Rect2(-Vector2(capy_sz, capy_sz) * 0.5, Vector2(capy_sz, capy_sz)), false, tint)
@@ -418,24 +453,32 @@ func _draw_capybara_guest(idx: int, c: Dictionary, capy_sz: float, font: Font) -
 		_draw_yuzu_fruit(_get_head_stack_pos(idx, s_i) + Vector2(shiver_x, bob), 13.5, false)
 
 	# 心愿气泡（明确图文提示：淋暖汤 / 敷凉巾 / 叠柚子）
-	var bubble_pos := center + Vector2(0.0, -capy_sz * 0.72)
 	if need != "bliss":
-		var b_rect := Rect2(bubble_pos - Vector2(62.0, 22.0), Vector2(124.0, 38.0))
+		var b_rect := _get_wish_bubble_rect(idx)
 		var b_bg := Color("#E4F2FC") if need == "warm_ladle" else (Color("#FCE8E2") if need == "cool_towel" else Color("#FFF6D6"))
 		var b_border := Color("#3E779E") if need == "warm_ladle" else (Color("#C95036") if need == "cool_towel" else Color("#C48A18"))
 		draw_rect(b_rect, b_bg, true)
 		draw_rect(b_rect, b_border, false, 3.0)
-		var label_txt: String = "淋暖汤 [1]" if need == "warm_ladle" else ("敷凉巾 [2]" if need == "cool_towel" else "叠柚子 [3]")
-		draw_string(font, Vector2(b_rect.position.x + 4.0, b_rect.position.y + 26.0), label_txt, HORIZONTAL_ALIGNMENT_CENTER, b_rect.size.x - 8.0, 17, OUTLINE)
+		var label_txt: String = "淋暖汤" if need == "warm_ladle" else ("敷凉巾" if need == "cool_towel" else "叠柚子")
+		draw_string(font, Vector2(b_rect.position.x + 4.0, b_rect.position.y + 30.0), label_txt, HORIZONTAL_ALIGNMENT_CENTER, b_rect.size.x - 8.0, 20, OUTLINE)
 	elif happy_t > 0.0 or yuzus > 0:
 		for h_i in range(2):
 			var rise: float = fmod(_anim_t * 28.0 + float(h_i) * 24.0, 44.0)
 			draw_circle(center + Vector2(-24.0 + float(h_i) * 48.0, -capy_sz * 0.42 - rise), 6.0, Color("#F47C98", sin((rise / 44.0) * PI)))
 
+
+func _draw_capybara_name_tag(idx: int, c: Dictionary, capy_sz: float, font: Font) -> void:
+	var center: Vector2 = _get_capy_pos(idx)
+	var yuzus: int = int(c.get("yuzus", 0))
 	var name_txt := str(c.get("name", "水豚"))
 	if bool(c.get("is_vip", false)):
 		name_txt = "★VIP " + name_txt
-	draw_string(font, center + Vector2(-60.0, capy_sz * 0.48), "%s (柚×%d)" % [name_txt, yuzus], HORIZONTAL_ALIGNMENT_CENTER, 120.0, 16, OUTLINE)
+	var full_tag := "%s (柚×%d)" % [name_txt, yuzus]
+	var tag_w: float = clampf(_get_pool_rect().size.x * 0.29, 150.0, 268.0)
+	var tag_rect := Rect2(Vector2(center.x - tag_w * 0.5, center.y + capy_sz * 0.46), Vector2(tag_w, 30.0))
+	draw_rect(tag_rect, Color("#FFF9EC", 0.94), true)
+	draw_rect(tag_rect, Color("#C9976B", 0.90), false, 2.0)
+	draw_string(font, Vector2(tag_rect.position.x + 4.0, tag_rect.position.y + 22.0), full_tag, HORIZONTAL_ALIGNMENT_CENTER, tag_rect.size.x - 8.0, 17, OUTLINE)
 
 
 func _draw_floating_yuzu_item(item: Dictionary, highlight: bool) -> void:

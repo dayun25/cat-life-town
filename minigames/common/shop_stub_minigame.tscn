@@ -57,13 +57,13 @@ layout_mode = 2
 max_value = 3.0
 
 [node name="ActionButton" type="Button" parent="Panel/VBox"]
-custom_minimum_size = Vector2(0, 68)
+custom_minimum_size = Vector2(0, 78)
 layout_mode = 2
 theme_override_font_sizes/font_size = 24
 text = "开始操作"
 
 [node name="CloseButton" type="Button" parent="Panel/VBox"]
-custom_minimum_size = Vector2(0, 44)
+custom_minimum_size = Vector2(0, 72)
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 22
 text = "先回小镇"

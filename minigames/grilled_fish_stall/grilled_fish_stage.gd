@@ -41,6 +41,15 @@ func _get_tex(path: String) -> Texture2D:
 	return null
 
 
+func _get_species_tex(sp_id: String) -> Texture2D:
+	var key := "species:" + sp_id
+	if _tex_cache.has(key):
+		return _tex_cache[key] as Texture2D
+	var t := MiniGameHelper.load_species_texture(sp_id)
+	_tex_cache[key] = t
+	return t
+
+
 func trigger_flip_anim(slot_idx: int) -> void:
 	if slot_idx >= 0 and slot_idx < _flip_anims.size():
 		_flip_anims[slot_idx] = 0.36
@@ -311,12 +320,15 @@ func _draw_customers(font: Font) -> void:
 			continue
 
 		var sp_id: String = str(c.get("species_id", "cat_orange"))
-		var tex := MiniGameHelper.load_species_texture(sp_id)
-		var icon_sz: float = clampf(minf(rect.size.x * 0.44, rect.size.y * 0.44), 44.0, 82.0)
+		var tex := _get_species_tex(sp_id)
+		var icon_sz: float = clampf(minf(rect.size.x * 0.56, rect.size.y * 0.44), 56.0, 148.0)
 		var bounce: float = sin(_anim_t * 3.0 + float(i) * 1.3) * 2.5
 		if _serve_flash[i] > 0.0:
 			bounce = -absf(sin(_anim_t * 16.0)) * 10.0
-		var av_center := Vector2(rect.get_center().x, rect.position.y + icon_sz * 0.54 + 6.0 + bounce)
+		var content_h: float = icon_sz + (78.0 if out_of_stock else 56.0)
+		var safe_top: float = maxf(rect.position.y + 12.0, 114.0 if rect.size.y > 260.0 else rect.position.y + 8.0)
+		var usable_h: float = maxf(content_h, (rect.end.y - 24.0) - safe_top)
+		var av_center := Vector2(rect.get_center().x, safe_top + (usable_h - content_h) * 0.5 + icon_sz * 0.5 + bounce)
 		if tex != null:
 			draw_texture_rect(tex, Rect2(av_center - Vector2(icon_sz * 0.5, icon_sz * 0.5), Vector2(icon_sz, icon_sz)), false)
 		else:
@@ -324,7 +336,7 @@ func _draw_customers(font: Font) -> void:
 
 		if cust_is_vip:
 			# VIP 金皇冠徽章
-			var cr := av_center + Vector2(0.0, -icon_sz * 0.45)
+			var cr := av_center + Vector2(0.0, -icon_sz * 0.48)
 			draw_colored_polygon(PackedVector2Array([
 				cr + Vector2(-14, 6), cr + Vector2(-12, -8), cr + Vector2(-4, 0),
 				cr + Vector2(0, -11), cr + Vector2(4, 0), cr + Vector2(12, -8), cr + Vector2(14, 6)
@@ -341,12 +353,12 @@ func _draw_customers(font: Font) -> void:
 		if featured:
 			order_str = "招牌·" + order_str
 
-		var text_y: float = av_center.y + icon_sz * 0.48 + 14.0
-		draw_string(font, Vector2(rect.position.x + 4.0, text_y), name_str, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8.0, 17, Color("#8A4E10") if cust_is_vip else OUTLINE)
+		var text_y: float = av_center.y + icon_sz * 0.50 + 22.0
+		draw_string(font, Vector2(rect.position.x + 6.0, text_y), name_str, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 12.0, 20, Color("#8A4E10") if cust_is_vip else OUTLINE)
 		var ord_col := Color("#B83B3B") if out_of_stock else Color("#B54B1F")
-		draw_string(font, Vector2(rect.position.x + 4.0, text_y + 22.0), order_str, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8.0, 18, ord_col)
+		draw_string(font, Vector2(rect.position.x + 6.0, text_y + 26.0), order_str, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 12.0, 21, ord_col)
 		if out_of_stock:
-			draw_string(font, Vector2(rect.position.x + 4.0, text_y + 42.0), "[点此换单]", HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 8.0, 15, Color("#B83B3B"))
+			draw_string(font, Vector2(rect.position.x + 6.0, text_y + 48.0), "点此换单", HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 12.0, 18, Color("#B83B3B"))
 
 		# 耐心条（色盲友好：低耐心带闪烁边框）
 		var pat: float = float(c.get("patience", 10.0))
@@ -386,8 +398,8 @@ func _draw_grill_slot(idx: int, s: Dictionary, font: Font) -> void:
 	var border_col := Color("#FFE07A") if (state == 3 or state == 5 or state == 6) else OUTLINE
 	draw_rect(rect, border_col, false, 3.5 if border_col != OUTLINE else 2.5)
 
-	# 槽位快捷键编号标
-	draw_string(font, rect.position + Vector2(10.0, 24.0), "#%d" % (idx + 1), HORIZONTAL_ALIGNMENT_LEFT, 40.0, 18, Color("#FFF3DC", 0.85))
+	# 烤位编号标
+	draw_string(font, rect.position + Vector2(12.0, 28.0), "#%d" % (idx + 1), HORIZONTAL_ALIGNMENT_LEFT, 48.0, 20, Color("#FFF3DC", 0.85))
 
 	var center := rect.get_center() + Vector2(0.0, -8.0)
 	var flip_t: float = _flip_anims[idx]
@@ -434,7 +446,7 @@ func _draw_grill_slot(idx: int, s: Dictionary, font: Font) -> void:
 			}
 			status_text = str(label_map.get(seasoning, "熟透！点此出餐"))
 			if safe_ratio <= 0.32:
-				status_text = "⚠ 即将烤焦！" + status_text
+				status_text = "⚠ 快焦！" + status_text
 			bar_ratio = safe_ratio
 			bar_col = Color("#62D489") if safe_ratio > 0.32 else Color("#E8523F")
 		7: # BURNT
@@ -443,12 +455,12 @@ func _draw_grill_slot(idx: int, s: Dictionary, font: Font) -> void:
 			sub_text = "点击清理空出烤网"
 			bar_ratio = 0.0
 
-	var label_y: float = rect.end.y - 34.0
-	draw_string(font, Vector2(rect.position.x + 6.0, label_y), status_text, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 12.0, 19, Color("#FFF8EC"))
+	var label_y: float = rect.end.y - 42.0 if not sub_text.is_empty() else rect.end.y - 36.0
+	draw_string(font, Vector2(rect.position.x + 6.0, label_y), status_text, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 12.0, 23, Color("#FFF8EC"))
 	if not sub_text.is_empty():
-		draw_string(font, Vector2(rect.position.x + 6.0, label_y + 20.0), sub_text, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 12.0, 16, Color("#E7D2B8"))
+		draw_string(font, Vector2(rect.position.x + 6.0, label_y + 26.0), sub_text, HORIZONTAL_ALIGNMENT_CENTER, rect.size.x - 12.0, 19, Color("#E7D2B8"))
 	elif state >= 2 and state <= 6:
-		var bar_r := Rect2(Vector2(rect.position.x + 14.0, rect.end.y - 20.0), Vector2(rect.size.x - 28.0, 12.0))
+		var bar_r := Rect2(Vector2(rect.position.x + 14.0, rect.end.y - 22.0), Vector2(rect.size.x - 28.0, 14.0))
 		draw_rect(bar_r, Color("#2E2019", 0.75), true)
 		draw_rect(Rect2(bar_r.position, Vector2(bar_r.size.x * bar_ratio, bar_r.size.y)), bar_col, true)
 		draw_rect(bar_r, Color("#FFF8EC", 0.8), false, 1.8)

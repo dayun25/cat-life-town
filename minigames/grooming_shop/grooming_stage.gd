@@ -27,6 +27,7 @@ var _sparkles: Array[Dictionary] = [] # { pos: Vector2, life: float, col: Color 
 var _petals: Array[Dictionary] = [] # { pos: Vector2, vel: Vector2, life: float, col: Color }
 
 var _is_dragging: bool = false
+var _active_touch_idx: int = -1
 var _key_sweeping: bool = false
 var _pointer_pos: Vector2 = Vector2.ZERO
 var _anim_t: float = 0.0
@@ -51,6 +52,22 @@ func _get_tex(path: String) -> Texture2D:
 	return null
 
 
+func _get_species_tex(sp_id: String) -> Texture2D:
+	var key := "species:" + sp_id
+	if _tex_cache.has(key):
+		return _tex_cache[key] as Texture2D
+	var t := MiniGameHelper.load_species_texture(sp_id)
+	_tex_cache[key] = t
+	return t
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		_is_dragging = false
+		_active_touch_idx = -1
+		_key_sweeping = false
+
+
 func setup_stray(s_data: SpeciesData) -> void:
 	species = s_data
 	current_stage = Stage.WET
@@ -59,6 +76,7 @@ func setup_stray(s_data: SpeciesData) -> void:
 	_fluff_pct = 0.0
 	_shake_timer = 0.0
 	_is_dragging = false
+	_active_touch_idx = -1
 	_key_sweeping = false
 	_bubbles.clear()
 	_water_drops.clear()
@@ -82,7 +100,7 @@ func set_accessory(acc_id: String) -> void:
 	selected_accessory = acc_id
 	current_stage = Stage.DONE
 	_spawn_sparkles(_get_cat_center(), 16, Color("#FFD24C"))
-	Input.vibrate_handheld(30)
+	AudioManager.vibrate(30)
 	queue_redraw()
 
 
@@ -196,15 +214,22 @@ func _gui_input(event: InputEvent) -> void:
 		_apply_tool_at(mm.position, 0.05)
 	elif event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
-		_is_dragging = t.pressed
-		_pointer_pos = t.position
 		if t.pressed:
-			_apply_tool_at(t.position, 0.08)
+			if _active_touch_idx == -1 or _active_touch_idx == t.index:
+				_active_touch_idx = t.index
+				_is_dragging = true
+				_pointer_pos = t.position
+				_apply_tool_at(t.position, 0.08)
+		elif t.index == _active_touch_idx:
+			_active_touch_idx = -1
+			_is_dragging = false
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
-		_is_dragging = true
-		_pointer_pos = d.position
-		_apply_tool_at(d.position, 0.05)
+		if _active_touch_idx == -1 or d.index == _active_touch_idx:
+			_active_touch_idx = d.index
+			_is_dragging = true
+			_pointer_pos = d.position
+			_apply_tool_at(d.position, 0.05)
 
 
 func _apply_tool_at(pos: Vector2, dt: float) -> void:
@@ -261,7 +286,7 @@ func _apply_tool_at(pos: Vector2, dt: float) -> void:
 			_evaluate_dry()
 
 	if touched_any and _vibe_cd <= 0.0:
-		Input.vibrate_handheld(10)
+		AudioManager.vibrate(10)
 		_vibe_cd = 0.14
 
 
@@ -330,11 +355,12 @@ func _advance_stage(next_stage: Stage) -> void:
 	var finished_idx := int(current_stage)
 	current_stage = next_stage
 	_is_dragging = false
+	_active_touch_idx = -1
 	_spawn_sparkles(_get_cat_center(), 12, Color("#FFD24C"))
 	MiniGameHelper.play_sfx_safe("stage_sparkle", -2.5, 0.04)
 	if next_stage == Stage.ACCESSORY:
 		MiniGameHelper.play_sfx_safe("cat_happy", -2.0, 0.06)
-	Input.vibrate_handheld(28)
+	AudioManager.vibrate(28)
 	stage_completed.emit(finished_idx)
 
 
@@ -503,7 +529,7 @@ func _draw_grooming_cat(center: Vector2, sc: float) -> void:
 	draw_set_transform(center + Vector2(shake_x, breathe), 0.0, Vector2(fluff_scale, 1.0 + _fluff_pct * 0.09))
 
 	var sp_id := species.species_id if species else "cat_orange"
-	var cat_tex := MiniGameHelper.load_species_texture(sp_id)
+	var cat_tex := _get_species_tex(sp_id)
 	if cat_tex != null:
 		if _fluff_pct > 0.45:
 			draw_circle(Vector2(0.0, -10.0 * sc), 126.0 * sc * _fluff_pct, Color("#FFF8EC", 0.34 * _fluff_pct))

@@ -35,12 +35,12 @@ grow_vertical = 2
 theme_override_constants/separation = 10
 
 [node name="TopBar" type="HBoxContainer" parent="RootVBox"]
-custom_minimum_size = Vector2(0, 66)
+custom_minimum_size = Vector2(0, 74)
 layout_mode = 2
 theme_override_constants/separation = 12
 
 [node name="BackBtn" type="Button" parent="RootVBox/TopBar"]
-custom_minimum_size = Vector2(156, 60)
+custom_minimum_size = Vector2(168, 70)
 layout_mode = 2
 theme_override_font_sizes/font_size = 22
 text = "← 回小镇"
@@ -108,14 +108,14 @@ autowrap_mode = 3
 
 [node name="QuoteLabel" type="Label" parent="RootVBox/MainRow/StagePanel/OrderBubble/VBox"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 20
+theme_override_font_sizes/font_size = 22
 text = "「本喵要吃三文鱼！」"
 autowrap_mode = 3
 
 [node name="HintLabel" type="Label" parent="RootVBox/MainRow/StagePanel/OrderBubble/VBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.35, 0.48, 0.36, 1)
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 20
 text = "熟客印象：喜欢美毛鲜食"
 autowrap_mode = 3
 
@@ -126,14 +126,14 @@ anchor_top = 1.0
 anchor_right = 1.0
 anchor_bottom = 1.0
 offset_left = 14.0
-offset_top = -54.0
+offset_top = -68.0
 offset_right = -14.0
 offset_bottom = -8.0
 grow_horizontal = 2
 grow_vertical = 0
 theme_override_colors/font_color = Color(0.29, 0.21, 0.14, 1)
-theme_override_font_sizes/font_size = 20
-text = "提示：选主肉上砧板，滑动或按空格切块入碗！"
+theme_override_font_sizes/font_size = 22
+text = "先点主肉放上砧板，在砧板上滑动切块入碗！"
 horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 3
@@ -150,7 +150,7 @@ theme_override_constants/separation = 8
 [node name="MeatTitle" type="Label" parent="RootVBox/MainRow/ShelfPanel/ShelfVBox"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
-text = "1. 主肉（上砧板滑动/空格切丁）"
+text = "1. 主肉（放上砧板后滑动切丁）"
 
 [node name="MeatRow" type="HBoxContainer" parent="RootVBox/MainRow/ShelfPanel/ShelfVBox"]
 layout_mode = 2
@@ -161,21 +161,21 @@ custom_minimum_size = Vector2(0, 74)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 20
-text = "三文鱼 [1]"
+text = "三文鱼"
 
 [node name="ChickenBtn" type="Button" parent="RootVBox/MainRow/ShelfPanel/ShelfVBox/MeatRow"]
 custom_minimum_size = Vector2(0, 74)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 20
-text = "鸡胸肉 [2]"
+text = "鸡胸肉"
 
 [node name="DuckBtn" type="Button" parent="RootVBox/MainRow/ShelfPanel/ShelfVBox/MeatRow"]
 custom_minimum_size = Vector2(0, 74)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 20
-text = "鸭肉 [3]"
+text = "鸭肉"
 
 [node name="SideTitle" type="Label" parent="RootVBox/MainRow/ShelfPanel/ShelfVBox"]
 layout_mode = 2
@@ -191,21 +191,21 @@ custom_minimum_size = Vector2(0, 68)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 20
-text = "蒸南瓜 [Q]"
+text = "蒸南瓜"
 
 [node name="YolkBtn" type="Button" parent="RootVBox/MainRow/ShelfPanel/ShelfVBox/SideRow"]
 custom_minimum_size = Vector2(0, 68)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 20
-text = "熟蛋黄 [W]"
+text = "熟蛋黄"
 
 [node name="CarrotBtn" type="Button" parent="RootVBox/MainRow/ShelfPanel/ShelfVBox/SideRow"]
 custom_minimum_size = Vector2(0, 68)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 20
-text = "胡萝卜 [E]"
+text = "胡萝卜"
 
 [node name="TopTitle" type="Label" parent="RootVBox/MainRow/ShelfPanel/ShelfVBox"]
 layout_mode = 2
@@ -221,21 +221,21 @@ custom_minimum_size = Vector2(0, 70)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 19
-text = "长按挤猫条 [A]"
+text = "长按挤猫条"
 
 [node name="FreezeBtn" type="Button" parent="RootVBox/MainRow/ShelfPanel/ShelfVBox/TopRow"]
 custom_minimum_size = Vector2(0, 70)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 19
-text = "撒冻干碎 [S]"
+text = "撒冻干碎"
 
 [node name="CatnipBtn" type="Button" parent="RootVBox/MainRow/ShelfPanel/ShelfVBox/TopRow"]
 custom_minimum_size = Vector2(0, 70)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 19
-text = "撒猫薄荷 [D]"
+text = "撒猫薄荷"
 
 [node name="Spacer" type="Control" parent="RootVBox/MainRow/ShelfPanel/ShelfVBox"]
 layout_mode = 2
@@ -256,11 +256,11 @@ visible = false
 custom_minimum_size = Vector2(170, 76)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
-text = "缺料换菜 [R]"
+text = "缺料换菜"
 
 [node name="ServeBtn" type="Button" parent="RootVBox/MainRow/ShelfPanel/ShelfVBox/ActionRow"]
 custom_minimum_size = Vector2(0, 76)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 26
-text = "摇铃上菜! [回车]"
+text = "摇铃上菜!"

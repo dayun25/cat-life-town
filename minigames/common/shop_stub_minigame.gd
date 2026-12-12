@@ -46,6 +46,8 @@ func start_with_context(ctx: MiniGameContext) -> void:
 func _ready() -> void:
 	_action_btn.pressed.connect(_on_action_pressed)
 	_close_btn.pressed.connect(_on_close_pressed)
+	MiniGameHelper.style_accessible_button(_action_btn, "coral", 18)
+	MiniGameHelper.style_accessible_button(_close_btn, "wood", 16)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -62,7 +64,7 @@ func _on_action_pressed() -> void:
 	_steps_done += 1
 	_progress_bar.value = _steps_done
 	MiniGameHelper.play_sfx_safe("ui_click")
-	Input.vibrate_handheld(20)
+	AudioManager.vibrate(20)
 
 	if _steps_done < _steps_total:
 		_update_step_button_text()
