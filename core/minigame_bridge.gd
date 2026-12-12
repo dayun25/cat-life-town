@@ -56,9 +56,21 @@ func is_material_reserved(item: String) -> bool:
 		"shop_cat_meal":
 			return item in ["salmon", "chicken", "duck", "pumpkin", "egg_yolk", "catnip", "fish_common"]
 		"shop_dog_bbq":
-			return item == "bone_prime"
+			return (
+				item == "bone_prime"
+				or (item == "chicken" and RecipeManager.is_unlocked("dog_chicken_skewer"))
+				or (item == "fish_common" and RecipeManager.is_unlocked("dog_surf_turf"))
+			)
 		"shop_grilled_fish":
-			return item == "fish_common"
+			return (
+				item == "fish_common"
+				or (item == "salmon" and RecipeManager.is_unlocked("grill_golden_salmon"))
+				or (item == "pumpkin" and RecipeManager.is_unlocked("grill_honey_yuzu"))
+			)
+		"shop_grooming":
+			if item == "catnip":
+				return RecipeManager.is_unlocked("groom_catnip_spa") or RecipeManager.is_unlocked("groom_royal_style")
+			return item == "egg_yolk" and RecipeManager.is_unlocked("groom_sakura_fluff")
 	return false
 
 
@@ -129,4 +141,4 @@ func _apply_result(context: MiniGameContext, result: MiniGameResult) -> void:
 	if result.fever_duration_sec > 0.0:
 		GameManager.activate_fever(context.instance_id, result.fever_duration_sec)
 	if result.full_clear and context.is_vip and result.stars >= 2:
-		result.vip_bonus = EventManager.consume_vip_challenge_reward(bid, result.stars, result.coins_earned)
+		result.vip_bonus = EventManager.consume_vip_challenge_reward(bid, result.stars, result.coins_earned, context.instance_id)

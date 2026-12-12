@@ -19,6 +19,10 @@ func setup(p_id: String, world_pos: Vector2, sprite_scale: float = 0.42, bottom_
 	_shadow_radius = shadow_r
 	_show_shadow = show_shadow
 
+	if _sprite != null and is_instance_valid(_sprite):
+		_sprite.queue_free()
+		_sprite = null
+
 	var tex_size := Vector2(512.0, 512.0)
 	var tex_path := "%s%s.png" % [TEXTURE_DIR, prop_id]
 	if ResourceLoader.exists(tex_path):
@@ -42,6 +46,11 @@ func setup(p_id: String, world_pos: Vector2, sprite_scale: float = 0.42, bottom_
 		add_child(_fx_node)
 		_fx_node.call("setup", prop_id, sprite_scale, bottom_offset_y, tex_size)
 	queue_redraw()
+
+
+func _exit_tree() -> void:
+	_sprite = null
+	_fx_node = null
 
 
 func _draw() -> void:

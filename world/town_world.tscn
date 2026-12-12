@@ -1,14 +1,18 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://world/town_world.gd" id="1_world"]
 [ext_resource type="Script" path="res://world/iso_ground.gd" id="2_ground"]
 [ext_resource type="Script" path="res://world/town_camera.gd" id="3_camera"]
+[ext_resource type="Script" path="res://world/scenery_water_shimmer.gd" id="4_water_shimmer"]
 
 [node name="TownWorld" type="Node2D"]
 script = ExtResource("1_world")
 
 [node name="IsoGround" type="Node2D" parent="."]
 script = ExtResource("2_ground")
+
+[node name="SceneryWaterShimmer" type="MeshInstance2D" parent="."]
+script = ExtResource("4_water_shimmer")
 
 [node name="YSortObjects" type="Node2D" parent="."]
 y_sort_enabled = true

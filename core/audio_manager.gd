@@ -45,6 +45,8 @@ var _location := ""
 var _blend: Tween
 var _ambience_blend: Tween
 var _soundscape := ""
+var _shutting_down := false
+var _quit_pending := false
 
 
 func _ready() -> void:
@@ -94,6 +96,8 @@ func _leave_shop(_result: Variant) -> void:
 
 
 func _refresh(_id := "", _name := "", _tint := Color.WHITE) -> void:
+	if _shutting_down:
+		return
 	var kitchen := _location in ["shop_grilled_fish", "shop_dog_bbq", "shop_cat_meal"]
 	var hot_spring := _location in ["shop_grooming", "shop_capybara_onsen"]
 	var track := 1 if TimeWeatherManager.current_phase_id in ["night", "evening"] else 0
@@ -123,7 +127,7 @@ func _set_music(idx: int) -> void:
 
 func _crossfade(player: AudioStreamPlayer, file: String, volume: float) -> Tween:
 	# 无头测试不创建活跃的音频解码器；单独用可渲染窗口验证音频生命周期。
-	if DisplayServer.get_name() == "headless":
+	if _shutting_down or DisplayServer.get_name() == "headless":
 		return null
 	var stream := load(AUDIO_DIR + file) as AudioStreamOggVorbis
 	if stream == null:
@@ -207,7 +211,7 @@ func vibrate(duration_ms := 20) -> void:
 
 
 func play_sfx(sfx_key: String, volume_db: float = -2.0, pitch_jitter: float = 0.05, min_interval_sec: float = 0.0) -> void:
-	if not sfx_enabled or DisplayServer.get_name() == "headless" or not SFX_FILES.has(sfx_key):
+	if _shutting_down or not sfx_enabled or DisplayServer.get_name() == "headless" or not SFX_FILES.has(sfx_key):
 		return
 	var now := Time.get_ticks_msec() * 0.001
 	if now - float(_cooldowns.get(sfx_key, -999.0)) < min_interval_sec:
@@ -227,14 +231,52 @@ func play_sfx(sfx_key: String, volume_db: float = -2.0, pitch_jitter: float = 0.
 	player.play()
 
 
-func _exit_tree() -> void:
+## 正常退出前先停止所有播放器并解除流引用，让混音线程异步完成当前缓冲周期后再退出，不阻塞主线程。
+func prepare_for_quit() -> void:
+	_shutting_down = true
 	if _blend:
 		_blend.kill()
+		_blend = null
 	if _ambience_blend:
 		_ambience_blend.kill()
+		_ambience_blend = null
 	for player in [_bgm_player, _ambience] + _sfx_pool:
 		if is_instance_valid(player):
 			player.stop()
 			player.stream = null
 	_streams.clear()
+
+
+func quit_cleanly(exit_code: int = 0) -> void:
+	if _quit_pending:
+		return
+	_quit_pending = true
+	prepare_for_quit()
+	var tree := get_tree()
+	if tree == null:
+		return
+	if DisplayServer.get_name() == "headless":
+		tree.quit(exit_code)
+		return
+	# 等待约 2~5 个混音周期（~50ms，暂停态下同样生效）让音频线程释放 Ogg 播放实例后再退出。
+	tree.create_timer(0.05, true).timeout.connect(func() -> void:
+		if is_instance_valid(tree):
+			tree.quit(exit_code)
+	, CONNECT_ONE_SHOT)
+
+
+func _exit_tree() -> void:
+	if MiniGameBridge != null:
+		if MiniGameBridge.minigame_requested.is_connected(_enter_shop):
+			MiniGameBridge.minigame_requested.disconnect(_enter_shop)
+		if MiniGameBridge.minigame_completed.is_connected(_leave_shop):
+			MiniGameBridge.minigame_completed.disconnect(_leave_shop)
+		if MiniGameBridge.launch_failed.is_connected(_leave_shop):
+			MiniGameBridge.launch_failed.disconnect(_leave_shop)
+	if TimeWeatherManager != null:
+		if TimeWeatherManager.phase_changed.is_connected(_refresh):
+			TimeWeatherManager.phase_changed.disconnect(_refresh)
+		if TimeWeatherManager.weather_changed.is_connected(_refresh):
+			TimeWeatherManager.weather_changed.disconnect(_refresh)
+	prepare_for_quit()
 	_sfx_pool.clear()

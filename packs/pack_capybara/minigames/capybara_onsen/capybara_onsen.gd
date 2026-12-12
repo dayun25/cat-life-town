@@ -35,6 +35,7 @@ var _yuzu_distributed: int = 0
 var _streak: int = 0
 var _best_streak: int = 0
 var _total_coins: int = 0
+var _featured_premium := 0
 var _need_spawn_cd: float = 0.0
 
 @onready var _back_btn: Button = $RootVBox/TopBar/BackBtn
@@ -82,6 +83,10 @@ func start_with_context(ctx: MiniGameContext) -> void:
 
 	_building_id = MiniGameHelper.resolve_building_id(ctx, "shop_capybara_onsen")
 	_shop_level = MiniGameHelper.resolve_building_level(ctx, _building_id)
+	# 照料和连击已含基础服务收入。整局完成时按开店时的主打补一次差价。
+	var featured := RecipeCatalog.get_recipe(MiniGameHelper.get_featured_recipe_id(_building_id))
+	var base_price := int(RecipeCatalog.get_recipe("spring_yuzu").price)
+	_featured_premium = maxi(0, int(featured.get("price", base_price)) - base_price)
 	_staff_profile = MiniGameHelper.resolve_staff_profile(ctx, _building_id)
 	_is_vip = MiniGameHelper.is_vip_shift(ctx, _building_id)
 	_is_festival = MiniGameHelper.is_festival_shift(ctx)
@@ -335,7 +340,7 @@ func _finish_shift(is_full_clear: bool) -> void:
 		var valid_full: bool = is_full_clear and _care_done >= 3
 		var stars: int = 3 if (_care_done >= 7 and valid_full) else (2 if (_care_done >= 4 and valid_full) else 1)
 		var photo_bonus: int = 45 if (valid_full and _care_done >= PHOTO_UNLOCK_CARES) else 0
-		var raw_coins: int = _total_coins + photo_bonus
+		var raw_coins: int = _total_coins + photo_bonus + (_featured_premium if valid_full else 0)
 		var tips: Dictionary = MiniGameHelper.compute_bonus_tips(raw_coins, _staff_profile, _is_festival)
 
 		res.completed = true

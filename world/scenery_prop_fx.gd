@@ -36,6 +36,7 @@ var _beam_mat: ShaderMaterial
 var _beam_intensity: float = 0.0
 var _steam_rect: ColorRect
 var _steam_mat: ShaderMaterial
+var _last_steam_intensity: float = -1.0
 
 # 预计算局部坐标点（由实际 512x512 手绘贴图像素映射）
 var _p_mouth: Vector2 = Vector2.ZERO
@@ -53,6 +54,7 @@ static func supports_prop(p_id: String) -> bool:
 
 
 func setup(p_id: String, sprite_scale: float, bottom_offset_y: float, tex_size: Vector2 = Vector2(512.0, 512.0)) -> void:
+	_release_shader_nodes(true)
 	_prop_id = p_id
 	_scale_f = sprite_scale
 	_bottom_y = bottom_offset_y
@@ -93,6 +95,26 @@ func setup(p_id: String, sprite_scale: float, bottom_offset_y: float, tex_size: 
 			_redraw_interval = 0.05
 
 
+func _exit_tree() -> void:
+	_release_shader_nodes(false)
+
+
+func _release_shader_nodes(free_children: bool) -> void:
+	if _beam_rect != null and is_instance_valid(_beam_rect):
+		_beam_rect.material = null
+		if free_children:
+			_beam_rect.queue_free()
+	if _steam_rect != null and is_instance_valid(_steam_rect):
+		_steam_rect.material = null
+		if free_children:
+			_steam_rect.queue_free()
+	_beam_rect = null
+	_beam_mat = null
+	_steam_rect = null
+	_steam_mat = null
+	_last_steam_intensity = -1.0
+
+
 func _tex_to_local(px: float, py: float) -> Vector2:
 	return Vector2(
 		(px - _tex_size.x * 0.5) * _scale_f,
@@ -104,7 +126,8 @@ func _setup_hot_spring_steam() -> void:
 	_steam_mat = ShaderMaterial.new()
 	_steam_mat.shader = STEAM_SHADER
 	_steam_mat.set_shader_parameter("steam_color", Color(1.0, 0.99, 0.95, 0.34))
-	_steam_mat.set_shader_parameter("steam_intensity", 1.0)
+	_last_steam_intensity = 1.0
+	_steam_mat.set_shader_parameter("steam_intensity", _last_steam_intensity)
 	_steam_mat.set_shader_parameter("rise_speed", 0.36)
 
 	var sz := Vector2(310.0 * _scale_f, 250.0 * _scale_f)
@@ -177,7 +200,11 @@ func _process(delta: float) -> void:
 	if _prop_id == "prop_hot_spring_source" and _steam_mat != null:
 		var parent_ci := get_parent() as CanvasItem
 		var unlocked_factor: float = 1.0 if (parent_ci == null or parent_ci.modulate.a >= 0.75) else 0.22
-		_steam_mat.set_shader_parameter("steam_intensity", unlocked_factor)
+		if absf(unlocked_factor - _last_steam_intensity) > 0.004:
+			_last_steam_intensity = unlocked_factor
+			_steam_mat.set_shader_parameter("steam_intensity", unlocked_factor)
+			if _steam_rect != null:
+				_steam_rect.visible = unlocked_factor > 0.01
 
 	if not _needs_custom_draw:
 		return

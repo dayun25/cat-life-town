@@ -252,7 +252,12 @@ func _commit() -> bool:
 	elif main.status != "ok" and load_status != "recovered":
 		return _failed("请先重新读取备份")
 
-	var content := JSON.stringify(_snapshot(), "", true, true)
+	# 回拨时保存进度，但不能把已结算过的离线起点退回过去。
+	var snapshot := _snapshot()
+	var previous := main if main.status == "ok" else (backup if backup.status == "ok" else temp)
+	if previous.status == "ok":
+		snapshot.last_saved_unix = maxi(snapshot.last_saved_unix, int(previous.data.get("last_saved_unix", 0)))
+	var content := JSON.stringify(snapshot, "", true, true)
 	if not _write_checked(slot_file(TEMP_PATH), content):
 		if temp.status == "none" and FileAccess.file_exists(slot_file(TEMP_PATH)):
 			DirAccess.remove_absolute(slot_file(TEMP_PATH))

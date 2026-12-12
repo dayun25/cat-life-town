@@ -12,11 +12,13 @@ uniform vec4 glint_color : source_color = vec4(1.0, 0.98, 0.90, 0.42);
 uniform vec4 hot_tint : source_color = vec4(0.88, 1.0, 0.97, 0.30);
 uniform float anim_speed : hint_range(0.1, 2.0) = 0.85;
 uniform float shimmer_strength : hint_range(0.0, 1.5) = 1.0;
+uniform float zoom_factor : hint_range(0.2, 2.0) = 1.0;
 
 void fragment() {
 	vec2 p = UV;
 	float water_kind = COLOR.r;
-	float shore_weight = COLOR.g;
+	// 岸线/栈道/桥体边缘顶点权重为 0，经 smoothstep 确保岸壁与白沫带完全不被遮挡
+	float shore_weight = smoothstep(0.14, 0.86, COLOR.g);
 	float is_stream = COLOR.b;
 	float t = TIME * anim_speed;
 
@@ -41,9 +43,11 @@ void fragment() {
 	float stroke_break = 0.55 + 0.45 * sin(flow_uv.x * 2.4 - flow_uv.y * 1.9 + t * 0.55);
 	float ribbon = band * stroke_break;
 
-	// 细碎波峰碎光点
+	// 细碎波峰碎光点（远景缩放时平滑衰减高频碎光，避免竖屏缩远产生像素闪烁）
+	float far_glint_fade = smoothstep(0.32, 0.78, zoom_factor);
+	float zoom_strength = mix(0.82, 1.0, smoothstep(0.38, 0.75, zoom_factor));
 	float glint_field = sin(flow_uv.x * 9.4 + flow_uv.y * 11.2 - t * 1.9) * cos(flow_uv.x * 6.3 - flow_uv.y * 8.1 + t * 1.35);
-	float glint = smoothstep(0.68, 0.94, glint_field) * smoothstep(0.15, 0.75, wave_mix);
+	float glint = smoothstep(0.68, 0.94, glint_field) * smoothstep(0.15, 0.75, wave_mix) * far_glint_fade;
 
 	// 热泉溪叠加一层极柔的温润雾面光泽
 	float hot_factor = smoothstep(0.70, 0.95, water_kind);
@@ -54,7 +58,7 @@ void fragment() {
 	float glint_alpha = glint * glint_color.a * shore_weight;
 
 	vec3 final_rgb = mix(base_col, glint_color.rgb, clamp(glint * 1.2, 0.0, 1.0));
-	float final_alpha = clamp((base_alpha + glint_alpha) * shimmer_strength, 0.0, 0.52);
+	float final_alpha = clamp((base_alpha + glint_alpha) * shimmer_strength * zoom_strength, 0.0, 0.52);
 
 	COLOR = vec4(final_rgb, final_alpha);
 }

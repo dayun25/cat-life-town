@@ -38,8 +38,23 @@ var _has_texture: bool = false
 var _label: Label
 var _badge: Label
 var _shortage_badge: Label
+var _label_material: CanvasItemMaterial
 var _shortage_text: String = ""
 var _bounce_tween: Tween
+
+
+func _exit_tree() -> void:
+	for tag: Label in [_label, _badge, _shortage_badge]:
+		if tag != null and is_instance_valid(tag):
+			tag.material = null
+	_label_material = null
+
+
+func _ensure_label_material() -> CanvasItemMaterial:
+	if _label_material == null:
+		_label_material = CanvasItemMaterial.new()
+		_label_material.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	return _label_material
 
 
 func setup(b_data: BuildingData, origin_cell: Vector2i, b_level: int = 1) -> void:
@@ -205,11 +220,14 @@ func get_occupied_cells() -> Array[Vector2i]:
 func _build_labels() -> void:
 	var tune: Dictionary = SPRITE_TUNING.get(data.building_id, {}) if data else {}
 	var label_y: float = float(tune.get("label_y", -240.0)) if _has_texture else -145.0
+	var unshaded_mat: CanvasItemMaterial = _ensure_label_material()
 
 	if _label == null:
 		_label = Label.new()
 		_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_label.custom_minimum_size = Vector2(210, 28)
+		_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_label.material = unshaded_mat
 		_label.add_theme_color_override("font_color", Color("#4A3525"))
 		_label.add_theme_color_override("font_outline_color", Color("#FFF8EC"))
 		_label.add_theme_constant_override("outline_size", 5)
@@ -222,6 +240,8 @@ func _build_labels() -> void:
 		_badge = Label.new()
 		_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_badge.custom_minimum_size = Vector2(160, 24)
+		_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_badge.material = unshaded_mat
 		_badge.text = "热潮 x2!"
 		_badge.visible = is_fever
 		_badge.add_theme_color_override("font_color", Color("#D94E28"))
@@ -236,6 +256,8 @@ func _build_labels() -> void:
 		_shortage_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_shortage_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_shortage_badge.custom_minimum_size = Vector2(168.0, 30.0)
+		_shortage_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_shortage_badge.material = unshaded_mat
 		_shortage_badge.add_theme_color_override("font_color", StorybookUI.COL_CREAM)
 		_shortage_badge.add_theme_font_size_override("font_size", 16)
 		var pill_sb := StorybookUI.make_panel_box(Color("#9A3942", 0.98), StorybookUI.COL_INK, 2, 14, 10.0, 3.0, 2)

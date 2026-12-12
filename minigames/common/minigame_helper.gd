@@ -77,15 +77,16 @@ static func get_vip_persona() -> Dictionary:
 static func resolve_staff_profile(ctx: MiniGameContext, building_id: String) -> Dictionary:
 	var inst: ResidentInstance = null
 	var sp: SpeciesData = null
+	var has_site := ctx != null and not ctx.instance_id.is_empty()
 
 	if ResidentManager != null:
-		# 1. 优先按 instance_id 或 building_id 查找已派驻个体
-		if ctx != null and not ctx.instance_id.is_empty():
+		# 指定了分店就以该岗位为准，空岗时不能借用首店员工。
+		if has_site:
 			inst = ResidentManager.get_assigned_instance(ctx.instance_id)
-		if inst == null and not building_id.is_empty():
+		elif not building_id.is_empty():
 			inst = ResidentManager.get_assigned_instance(building_id)
-		# 2. 若上下文传入 assigned_staff_ids，尝试按 uid 或 species_id 定位
-		if inst == null and ctx != null and not ctx.assigned_staff_ids.is_empty():
+		# 旧上下文仍允许用 uid 或 species_id 指定员工。
+		if not has_site and inst == null and ctx != null and not ctx.assigned_staff_ids.is_empty():
 			for raw_id in ctx.assigned_staff_ids:
 				var sid := str(raw_id)
 				if sid.is_empty():
@@ -97,12 +98,12 @@ static func resolve_staff_profile(ctx: MiniGameContext, building_id: String) -> 
 					break
 		if inst != null:
 			sp = ResidentManager.species_catalog.get(inst.species_id) as SpeciesData
-		elif ctx != null and not ctx.assigned_staff_ids.is_empty():
+		elif not has_site and ctx != null and not ctx.assigned_staff_ids.is_empty():
 			var first_id := str(ctx.assigned_staff_ids[0])
 			sp = ResidentManager.species_catalog.get(first_id) as SpeciesData
 
 	var staff_bonus: float = 1.0
-	if ctx != null and ctx.staff_bonus > 0.0:
+	if ctx != null and ctx.staff_bonus > 0.0 and (not has_site or inst != null):
 		staff_bonus = maxf(1.0, ctx.staff_bonus)
 	elif inst != null and ResidentManager != null:
 		var site_key: String = ctx.instance_id if (ctx != null and not ctx.instance_id.is_empty()) else building_id

@@ -32,6 +32,7 @@ const CORE_BUILDING_IDS: Array[String] = [
 ]
 
 @onready var _ground: Node2D = $IsoGround
+@onready var _water_shimmer: MeshInstance2D = $SceneryWaterShimmer
 @onready var _ysort_objects: Node2D = $YSortObjects
 @onready var _camera: Camera2D = $TownCamera
 @onready var _hud: CanvasLayer = $HUD
@@ -72,6 +73,7 @@ var _active_game: Node
 var _old_auto_quit: bool
 var _old_back_quit: bool
 var _atmosphere_overlay: Node
+var _last_water_zoom: float = -1.0
 var _status_strip: HBoxContainer
 var _time_weather_badge: Button
 var _goal_tracker_strip: PanelContainer
@@ -175,6 +177,7 @@ func _ready() -> void:
 
 	# 按屏幕分辨率与长宽比自适应居中聚焦 48×48 中央渔港喷泉广场
 	_apply_responsive_camera_framing()
+	_sync_water_shimmer(true)
 
 	if has_loaded_save:
 		QuestManager.set_loading_state(true)
@@ -303,6 +306,12 @@ func _apply_responsive_camera_framing() -> void:
 
 
 func _process(delta: float) -> void:
+	if _water_shimmer != null and _camera != null:
+		var z: float = _camera.zoom.x
+		if absf(z - _last_water_zoom) > 0.005:
+			_last_water_zoom = z
+			_water_shimmer.call("set_camera_zoom", z)
+
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
 		if _toast_timer <= 0.0:
@@ -1070,8 +1079,20 @@ func _on_district_unlock_requested(district_id: String, _cost: int = 0, _req_lev
 	tw.tween_property(_camera, "position", focus_pos, 0.45)
 
 
+func _sync_water_shimmer(immediate: bool = false) -> void:
+	if _water_shimmer == null:
+		return
+	_water_shimmer.call("rebuild_for_districts", GameManager.unlocked_districts)
+	if TimeWeatherManager != null:
+		_water_shimmer.call("set_phase_style", TimeWeatherManager.current_phase_id, TimeWeatherManager.current_weather, immediate)
+	if _camera != null:
+		_last_water_zoom = _camera.zoom.x
+		_water_shimmer.call("set_camera_zoom", _last_water_zoom)
+
+
 func _on_world_districts_changed(_district_id: String = "") -> void:
 	_ground.set_unlocked_districts(GameManager.unlocked_districts)
+	_sync_water_shimmer(false)
 	_setup_astar()
 	_ensure_unlocked_anchor_buildings()
 	_sync_world_anchors()
@@ -1928,9 +1949,9 @@ func _request_quit() -> void:
 
 func _quit_after_save() -> void:
 	if SaveManager.write_blocked or SaveManager.save_game():
-		get_tree().quit()
+		AudioManager.quit_cleanly()
 	else:
-		_overlay_layer.confirm("保存失败", SaveManager.last_error + " 取消后可重试。", "不保存退出", get_tree().quit, true)
+		_overlay_layer.confirm("保存失败", SaveManager.last_error + " 取消后可重试。", "不保存退出", AudioManager.quit_cleanly, true)
 
 
 func _notification(what: int) -> void:

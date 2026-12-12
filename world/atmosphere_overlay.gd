@@ -8,6 +8,9 @@ extends Node
 
 const TINT_LERP_SPEED: float = 1.8
 const LAMP_FADE_SPEED: float = 1.6
+const LIGHT_TEX_HALF_SIZE: float = 128.0
+const CULL_ENTER_MARGIN: float = 96.0
+const CULL_EXIT_MARGIN: float = 160.0
 
 var _world_target: Node2D
 var _hud_layer: CanvasLayer
@@ -109,6 +112,7 @@ func _exit_tree() -> void:
 		_signals_connected = false
 	_unbind_ysort_watcher()
 	_cleanup_spawned_nodes()
+	_light_texture = null
 
 
 func _process(delta: float) -> void:
@@ -125,9 +129,11 @@ func _process(delta: float) -> void:
 		_current_lamp_intensity = target_i
 
 	_flicker_time += delta
-	_update_point_lights()
+	var view_rect: Rect2 = _get_camera_world_rect()
+	_update_point_lights(view_rect)
 
 	if _glow_layer != null and is_instance_valid(_glow_layer):
+		_glow_layer.set_cull_rect(view_rect)
 		_glow_layer.set_intensity(_current_lamp_intensity, false)
 		if _current_lamp_intensity > 0.005:
 			_glow_layer.step_shimmer(delta)
@@ -214,7 +220,7 @@ func add_light_source(world_pos: Vector2, radius: float = 34.0, offset: Vector2 
 	if _glow_layer != null and is_instance_valid(_glow_layer):
 		_glow_layer.add_source(src)
 	_spawn_point_light_for_source(src)
-	_update_point_lights()
+	_update_point_lights(_get_camera_world_rect())
 
 
 func clear_light_sources() -> void:
@@ -369,7 +375,7 @@ func _rebuild_point_lights(sources: Array[Dictionary]) -> void:
 		return
 	for src in sources:
 		_spawn_point_light_for_source(src)
-	_update_point_lights()
+	_update_point_lights(_get_camera_world_rect())
 
 
 func _spawn_point_light_for_source(src: Dictionary) -> void:
@@ -384,21 +390,58 @@ func _spawn_point_light_for_source(src: Dictionary) -> void:
 	light.energy = 0.0
 	light.visible = false
 	_point_lights_root.add_child(light)
+	var radius_px: float = LIGHT_TEX_HALF_SIZE * float(src.get("light_scale", 1.15))
 	_point_lights.append({
 		"node": light,
+		"pos": light.position,
+		"radius": radius_px,
 		"base_energy": float(src.get("light_energy", 0.52)),
 		"phase": float(src.get("phase", 0.0)),
+		"in_view": false,
 	})
 
 
-func _update_point_lights() -> void:
+func _get_camera_world_rect() -> Rect2:
+	if _world_target == null or not is_instance_valid(_world_target):
+		return Rect2()
+	var vp: Viewport = _world_target.get_viewport()
+	if vp == null:
+		return Rect2()
+	var cam: Camera2D = vp.get_camera_2d()
+	if cam == null or not is_instance_valid(cam):
+		return Rect2()
+	var vp_size: Vector2 = vp.get_visible_rect().size
+	if vp_size.x <= 1.0 or vp_size.y <= 1.0:
+		return Rect2()
+	var zx: float = maxf(0.05, absf(cam.zoom.x))
+	var zy: float = maxf(0.05, absf(cam.zoom.y))
+	var half_view := Vector2(vp_size.x * 0.5 / zx, vp_size.y * 0.5 / zy)
+	var center: Vector2 = cam.get_screen_center_position()
+	return Rect2(center - half_view, half_view * 2.0)
+
+
+func _update_point_lights(view_rect: Rect2 = Rect2()) -> void:
 	var lit: bool = _current_lamp_intensity > 0.005
+	var has_cull_rect: bool = view_rect.size.x > 1.0 and view_rect.size.y > 1.0
 	for entry in _point_lights:
 		var light: PointLight2D = entry.get("node") as PointLight2D
 		if light == null or not is_instance_valid(light):
 			continue
-		light.visible = lit
-		if lit:
+		if not lit:
+			light.visible = false
+			light.energy = 0.0
+			entry["in_view"] = false
+			continue
+		var in_view: bool = true
+		if has_cull_rect:
+			var lpos: Vector2 = entry.get("pos", light.position) as Vector2
+			var rad: float = float(entry.get("radius", LIGHT_TEX_HALF_SIZE))
+			var was_in: bool = bool(entry.get("in_view", false))
+			var pad: float = rad + (CULL_EXIT_MARGIN if was_in else CULL_ENTER_MARGIN)
+			in_view = view_rect.grow(pad).has_point(lpos)
+		entry["in_view"] = in_view
+		light.visible = in_view
+		if in_view:
 			var base_e: float = float(entry.get("base_energy", 0.52))
 			var ph: float = float(entry.get("phase", 0.0))
 			var shimmer: float = 0.95 + 0.05 * sin(_flicker_time * 2.4 + ph)
@@ -487,6 +530,7 @@ func _cleanup_spawned_nodes() -> void:
 	_point_lights.clear()
 
 	if _glow_layer != null and is_instance_valid(_glow_layer):
+		_glow_layer.material = null
 		_glow_layer.queue_free()
 	_glow_layer = null
 
@@ -507,6 +551,10 @@ class _LanternGlowLayer extends Node2D:
 	var _fireflies: Array[Dictionary] = []
 	var _intensity: float = 0.0
 	var _time_sec: float = 0.0
+	var _cull_rect: Rect2 = Rect2()
+
+	func set_cull_rect(rect: Rect2) -> void:
+		_cull_rect = rect
 
 	func _ready() -> void:
 		_init_fireflies()
@@ -552,10 +600,14 @@ class _LanternGlowLayer extends Node2D:
 	func _draw() -> void:
 		if _intensity <= 0.004:
 			return
+		var use_cull: bool = _cull_rect.size.x > 1.0 and _cull_rect.size.y > 1.0
+		var padded_rect: Rect2 = _cull_rect.grow(180.0) if use_cull else Rect2()
 		for src in _sources:
 			var kind: String = str(src.get("kind", "lamp"))
 			var pos: Vector2 = src["pos"] as Vector2
 			var gpos: Vector2 = src.get("ground_pos", pos + Vector2(0.0, 88.0)) as Vector2
+			if use_cull and not padded_rect.has_point(pos) and not padded_rect.has_point(gpos):
+				continue
 			var base_r: float = float(src.get("radius", 30.0))
 			var warmth: float = float(src.get("warmth", 1.0))
 			var ph: float = float(src.get("phase", 0.0))
@@ -591,6 +643,8 @@ class _LanternGlowLayer extends Node2D:
 		# 傍晚/夜市草坪与树荫间的金色萤火虫
 		for ff in _fireflies:
 			var base: Vector2 = ff["base"] as Vector2
+			if use_cull and not padded_rect.has_point(base):
+				continue
 			var ph: float = float(ff["phase"])
 			var freq: float = float(ff["freq"])
 			var blink: float = 0.25 + 0.75 * pow(0.5 + 0.5 * sin(_time_sec * float(ff["blink_freq"]) + ph), 2.0)

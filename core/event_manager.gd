@@ -150,7 +150,7 @@ func get_remaining_sec() -> float:
 
 
 ## 当玩家完成 VIP 探店目标店铺小游戏时结算 3 倍小鱼干额外奖励、繁荣度与店铺口碑
-func consume_vip_challenge_reward(building_id: String, stars: int, base_coins: int) -> Dictionary:
+func consume_vip_challenge_reward(building_id: String, stars: int, base_coins: int, instance_id: String = "") -> Dictionary:
 	var empty_res: Dictionary = {
 		"triggered": false,
 		"building_id": building_id,
@@ -180,7 +180,7 @@ func consume_vip_challenge_reward(building_id: String, stars: int, base_coins: i
 		EconomyManager.add_coins(bonus_coins)
 		EconomyManager.add_fame(bonus_fame)
 	if TimeWeatherManager != null and bonus_coins > 0:
-		TimeWeatherManager.record_daily_income(building_id, bonus_coins, 0)
+		TimeWeatherManager.record_daily_income(instance_id if instance_id else building_id, bonus_coins, 0)
 	if RecipeManager != null and RecipeManager.has_method("add_shop_reputation"):
 		RecipeManager.add_shop_reputation(building_id, bonus_reputation, true)
 	if AudioManager != null:

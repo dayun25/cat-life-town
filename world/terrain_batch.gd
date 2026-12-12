@@ -7,12 +7,14 @@ var _indices := PackedInt32Array()
 
 
 func finish() -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	if _points.is_empty():
+		return mesh
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = _points
 	arrays[Mesh.ARRAY_COLOR] = _colors
 	arrays[Mesh.ARRAY_INDEX] = _indices
-	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
 

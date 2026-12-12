@@ -206,4 +206,4 @@ func _back() -> void:
 	else:
 		var modal = _open("离开小镇？")
 		modal.button("继续停留", modal.queue_free)
-		modal.button("退出游戏", get_tree().quit, "cream")
+		modal.button("退出游戏", AudioManager.quit_cleanly, "cream")

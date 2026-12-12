@@ -327,6 +327,19 @@ func _on_serve_pressed() -> void:
 		return
 
 	var g: Dictionary = _guests[idx]
+	# 主料和配鱼一起检查。只有整单有料才记入本局用量，退出时由桥接层一次扣除。
+	var req_item := str(g["item_id"])
+	var extra_fish := int(g["extra_fish"])
+	var missing := ""
+	if MiniGameHelper.get_virtual_count(_initial_stock, _session_items_used, _session_fish_used, req_item) < 1:
+		missing = InventoryManager.get_item_display_name(req_item)
+	elif extra_fish > 0 and MiniGameHelper.get_virtual_count(_initial_stock, _session_items_used, _session_fish_used, "fish_common") < extra_fish:
+		missing = "鲜鱼"
+	if not missing.is_empty():
+		_tip_label.text = "%s不足，无法出餐。回小镇补货吧，已出餐的收入会保留。" % missing
+		MiniGameHelper.play_sfx_safe("cat_grumpy", -3.0, 0.06)
+		return
+
 	var t_min: float = float(g["target_min"])
 	var t_max: float = float(g["target_max"])
 	var base: float = float(g["base_coins"]) * (1.0 + 0.12 * float(_shop_level - 1))
@@ -355,13 +368,8 @@ func _on_serve_pressed() -> void:
 	var flip_bonus: int = 10 if _bone_flipped[idx] else 0
 	var dish_coins: int = int(round(base * mult)) + glaze_bonus + flip_bonus
 
-	# 记录真实原料消耗（绝不改 InventoryManager，不扣负库存）
-	var req_item: String = str(g.get("item_id", "bone_prime"))
-	if not req_item.is_empty() and MiniGameHelper.get_virtual_count(_initial_stock, _session_items_used, _session_fish_used, req_item) > 0:
-		_session_items_used[req_item] = int(_session_items_used.get(req_item, 0)) + 1
-	var extra_fish: int = int(g.get("extra_fish", 0))
-	if extra_fish > 0 and MiniGameHelper.get_virtual_count(_initial_stock, _session_items_used, _session_fish_used, "fish_common") >= extra_fish:
-		_session_fish_used += extra_fish
+	_session_items_used[req_item] = int(_session_items_used.get(req_item, 0)) + 1
+	_session_fish_used += extra_fish
 
 	_bone_done[idx] = true
 	_bones_completed += 1

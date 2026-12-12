@@ -186,7 +186,7 @@ func can_research(recipe_id: String) -> Dictionary:
 
 	var shop_id: String = str(recipe.get("shop_id", ""))
 	var req_lv: int = maxi(1, int(recipe.get("req_lv", 1)))
-	var cur_lv: int = GameManager.get_shop_level(shop_id) if GameManager != null else 1
+	var cur_lv: int = GameManager.get_highest_shop_level(shop_id) if GameManager != null else 1
 	if cur_lv < req_lv:
 		var shop_name: String = RecipeCatalog.get_shop_display_name(shop_id)
 		return {

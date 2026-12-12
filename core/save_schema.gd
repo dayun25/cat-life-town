@@ -181,3 +181,13 @@ static func migrate(data: Dictionary) -> void:
 		if not runtime.has("built"):
 			runtime.built = built
 		data.runtime = runtime
+
+	# 在记录历史首建资格之后清除已拆门店。旧版的个体和两个兼容派驻表都可能保留旧键。
+	var life: Dictionary = data.get("resident_life", {})
+	for table in [levels, data.get("shop_assignments", {}), life.get("shop_assignments", {})]:
+		for iid in table.keys():
+			if not used.has(iid):
+				table.erase(iid)
+	for resident in life.get("instances", []):
+		if not used.has(resident.get("assigned_building_id", "")):
+			resident.assigned_building_id = ""

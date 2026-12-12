@@ -412,7 +412,7 @@ func _refresh_shop_tabs() -> void:
 
 func _refresh_reputation_card() -> void:
 	var shop_name: String = RecipeCatalog.get_shop_display_name(_selected_shop_id)
-	var shop_lv: int = GameManager.get_shop_level(_selected_shop_id) if GameManager != null else 1
+	var shop_lv: int = GameManager.get_highest_shop_level(_selected_shop_id) if GameManager != null else 1
 	var shop_total: int = RecipeCatalog.get_recipes_for_shop(_selected_shop_id).size()
 	var shop_unlocked: int = RecipeManager.get_unlocked_count(_selected_shop_id) if RecipeManager != null else 0
 
@@ -571,7 +571,7 @@ func _build_recipe_card(entry: Dictionary) -> Control:
 		req_row.add_theme_constant_override("v_separation", 4)
 		left_vbox.add_child(req_row)
 
-		var cur_lv: int = GameManager.get_shop_level(shop_id) if GameManager != null else 1
+		var cur_lv: int = GameManager.get_highest_shop_level(shop_id) if GameManager != null else 1
 		var lv_ok: bool = cur_lv >= req_lv
 		req_row.add_child(_make_req_chip("店铺 Lv.%d" % req_lv, lv_ok))
 

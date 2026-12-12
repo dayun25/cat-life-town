@@ -20,7 +20,7 @@ var _passive_accum: float = 0.0
 var _first_builds: Dictionary = {}
 var _next_branch: Dictionary = {}
 var _building_coin_accum: Dictionary = {} # instance_id -> fractional coin yield
-var _producer_accum: Dictionary = {} # item_id -> fractional yield
+var _producer_accum: Dictionary = {} # instance_id:item_id -> fractional yield
 var _shop_consume_accum: Dictionary = {} # instance_id -> fractional consume
 const PASSIVE_TICK_SEC: float = 5.0
 const SHORTAGE_REVENUE_MULT: float = 0.35
@@ -148,7 +148,8 @@ func register_building(building_id: String, grid_cell: Vector2i, level: int = 1,
 	# 老存档第一座店沿用原键。坐标随搬迁变化，身份不变。
 	var seq := int(_next_branch.get(building_id, 2))
 	if instance_id.is_empty() or instance_id.get_slice("#", 0) != building_id:
-		instance_id = building_id
+		# 首店拆除后不复用其历史编号，避免当日日报和旧预约指向新店。
+		instance_id = "%s#%d" % [building_id, seq] if _next_branch.has(building_id) else building_id
 	while not get_placement(instance_id).is_empty():
 		instance_id = "%s#%d" % [building_id, seq]
 		seq += 1
@@ -168,6 +169,15 @@ func register_building(building_id: String, grid_cell: Vector2i, level: int = 1,
 
 func get_shop_level(building_id: String) -> int:
 	return int(shop_levels.get(building_id, 1))
+
+
+func get_highest_shop_level(building_id: String) -> int:
+	# 配方全连锁共享，研发资格由仍在营业的最高等级分店提供。
+	var highest := 1
+	for entry in placed_buildings:
+		if entry.building_id == building_id:
+			highest = maxi(highest, get_shop_level(entry.instance_id))
+	return highest
 
 
 func get_upgrade_cost(building_id: String) -> int:
@@ -232,6 +242,9 @@ func remove_building(building_id: String, origin_cell: Vector2i) -> bool:
 			ResidentManager.unassign_staff(key, false)
 			for bucket in [shop_levels, fever_timers, harvest_cooldowns, building_shortages, _building_coin_accum, _shop_consume_accum]:
 				bucket.erase(key)
+			for product in _producer_accum.keys():
+				if str(product).begins_with(key + ":"):
+					_producer_accum.erase(product)
 			if SynergyManager != null:
 				SynergyManager.recalculate(placed_buildings)
 			QuestManager.refresh_available_orders()
@@ -241,6 +254,8 @@ func remove_building(building_id: String, origin_cell: Vector2i) -> bool:
 
 func calculate_offline_earnings(elapsed_sec: int) -> Dictionary:
 	var clamped_sec: int = clampi(elapsed_sec, 0, OFFLINE_MAX_SEC)
+	if clamped_sec < 60:
+		return {"coins": 0, "fish": 0, "capped_sec": clamped_sec, "was_capped": false}
 	var total_coins: float = 0.0
 	var total_fish: float = 0.0
 	for entry in placed_buildings:
@@ -346,12 +361,20 @@ func _set_building_shortage(building_id: String, shortage_text: String) -> void:
 			building_shortage_changed.emit(building_id, shortage_text)
 
 
-func _accumulate_and_add_item(item_id: String, delta_amount: float) -> int:
+func _accumulate_and_add_item(key: String, item_id: String, delta_amount: float) -> int:
 	if delta_amount <= 0.0 or InventoryManager == null:
 		return 0
-	var acc: float = float(_producer_accum.get(item_id, 0.0)) + delta_amount
+	var product := key + ":" + item_id
+	# 旧档按食材合并余量，只能由第一家生产该食材的分店承接一次。
+	var acc: float = float(_producer_accum.get(product, _producer_accum.get(item_id, 0.0))) + delta_amount
+	_producer_accum.erase(item_id)
 	var whole: int = int(floor(acc))
-	_producer_accum[item_id] = acc - float(whole)
+	_producer_accum[product] = acc - float(whole)
+	if item_id == "pumpkin":
+		var batches := whole
+		whole = 0
+		for i in batches:
+			whole += randi_range(1, 2)
 	if whole > 0:
 		return InventoryManager.add_item(item_id, whole)
 	return 0
@@ -397,33 +420,24 @@ func _apply_passive_income() -> void:
 		# 1. 上游产区自动生产原料进入 InventoryManager（fish_common 自动同步 EconomyManager.fish）
 		if bid == "producer_pier":
 			var fish_rate: float = data.fish_per_minute if data.fish_per_minute > 0.0 else 2.0
-			added_fish += _accumulate_and_add_item("fish_common", fish_rate * tick_min * mult * lv_mult)
+			added_fish += _accumulate_and_add_item(key, "fish_common", fish_rate * tick_min * mult * lv_mult)
 			if lv >= 2:
-				_accumulate_and_add_item("salmon", 0.4 * tick_min * mult)
+				_accumulate_and_add_item(key, "salmon", 0.4 * tick_min * mult)
 				if randf() < 0.05 * mult:
 					InventoryManager.add_item("salmon", 1)
 		elif bid == "producer_garden":
-			var pumpkin_acc: float = float(_producer_accum.get("pumpkin", 0.0)) + 1.5 * tick_min * mult * lv_mult
-			if pumpkin_acc >= 1.0:
-				var batches: int = int(floor(pumpkin_acc))
-				_producer_accum["pumpkin"] = pumpkin_acc - float(batches)
-				var yield_pumpkin: int = 0
-				for _i in range(batches):
-					yield_pumpkin += randi_range(1, 2)
-				InventoryManager.add_item("pumpkin", yield_pumpkin)
-			else:
-				_producer_accum["pumpkin"] = pumpkin_acc
+			_accumulate_and_add_item(key, "pumpkin", 1.5 * tick_min * mult * lv_mult)
 			var catnip_rate: float = 0.6 if lv == 1 else 0.9
-			_accumulate_and_add_item("catnip", catnip_rate * tick_min * mult)
+			_accumulate_and_add_item(key, "catnip", catnip_rate * tick_min * mult)
 		elif bid == "producer_supply_dock":
-			_accumulate_and_add_item("chicken", 1.4 * tick_min * mult * lv_mult)
-			_accumulate_and_add_item("egg_yolk", 1.2 * tick_min * mult * lv_mult)
+			_accumulate_and_add_item(key, "chicken", 1.4 * tick_min * mult * lv_mult)
+			_accumulate_and_add_item(key, "egg_yolk", 1.2 * tick_min * mult * lv_mult)
 			var duck_rate: float = 0.6 if lv == 1 else 0.85
-			_accumulate_and_add_item("duck", duck_rate * tick_min * mult)
+			_accumulate_and_add_item(key, "duck", duck_rate * tick_min * mult)
 			if "dog_park" in unlocked_districts:
-				_accumulate_and_add_item("bone_prime", 1.0 * tick_min * mult * lv_mult)
+				_accumulate_and_add_item(key, "bone_prime", 1.0 * tick_min * mult * lv_mult)
 		elif data.fish_per_minute > 0.0:
-			added_fish += _accumulate_and_add_item("fish_common", data.fish_per_minute * tick_min * mult)
+			added_fish += _accumulate_and_add_item(key, "fish_common", data.fish_per_minute * tick_min * mult)
 
 		# 2. 餐饮店铺自动耗料与柔性缺货（库存足 100%，缺货降为 35% 并提示，绝不卡死）
 		var revenue_mult: float = 1.0
