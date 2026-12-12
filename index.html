@@ -133,6 +133,14 @@
     }
     .hero-desc { margin: 0 0 26px; font-size: 15.5px; color: var(--ink-secondary); max-width: 560px; }
     .hero-cta-group { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
+    .preview-download {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 16px;
+      padding: 20px; margin-bottom: 24px; scroll-margin-top: 96px;
+      border: 2px solid var(--ink); border-radius: 20px; background: #fff1cf;
+    }
+    .preview-download div { flex: 1 1 310px; }
+    .preview-download h3 { margin: 0 0 4px; font-size: 20px; }
+    .preview-download p { margin: 0; font-size: 14px; color: var(--ink-secondary); }
     .hero-meta-row {
       display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
       font-size: 13px; color: var(--ink-muted); font-weight: 600;
@@ -492,6 +500,7 @@
           </p>
 
           <div class="hero-cta-group">
+            <a class="btn btn-secondary btn-lg" href="#android-preview">Android 新版试玩</a>
             <a class="btn btn-primary btn-lg" id="hero-primary-dl" href="#download">
               <span id="hero-primary-label">立即获取最新版安装包</span>
             </a>
@@ -577,6 +586,14 @@
             </p>
           </div>
         </div>
+
+        <article class="preview-download" id="android-preview">
+          <div>
+            <h3>Android 试玩版 4 · 1.0-preview.4</h3>
+            <p>体验海港新手引导、三档存档和六家店的触控更新。可与正式版共存，存档独立。</p>
+          </div>
+          <a class="btn btn-primary" download href="./downloads/CatLifeTown-1.0-preview.4-Android.apk">下载试玩 APK · 78 MiB</a>
+        </article>
 
         <!-- Mirror Acceleration Switcher -->
         <div class="mirror-bar">

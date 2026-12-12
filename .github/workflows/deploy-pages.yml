@@ -158,6 +158,16 @@ jobs:
           ls -lh _site/downloads/ || true
           du -sh _site
 
+      - name: Mirror the signed Android preview alongside stable downloads
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          apk=CatLifeTown-1.0-preview.4-Android.apk
+          gh release download android-preview-4 --pattern "$apk" --dir _site/downloads
+          echo "64df8c39851ef8a5ab7100953b4a8b751056626b9c448be5710f87214a4ed76d  _site/downloads/$apk" | sha256sum --check
+          grep -Fq "./downloads/$apk" _site/index.html
+
       - name: Setup GitHub Pages
         uses: actions/configure-pages@v5
 
