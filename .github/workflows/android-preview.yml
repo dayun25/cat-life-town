@@ -1,0 +1,57 @@
+name: Build unsigned Android preview
+
+on:
+  push:
+    tags: ["android-preview-[0-9]*"]
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: python scripts/ci_godot.py --templates
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.1.0" "platforms;android-36" "platform-tools"'
+      - name: Export separate preview package for local signing
+        run: |
+          set -euo pipefail
+          code="${GITHUB_REF_NAME#android-preview-}"
+          [[ "$code" =~ ^[1-9][0-9]{0,8}$ ]]
+          python - "$code" <<'PY'
+          import sys
+          from pathlib import Path
+          from scripts.release import export
+          template = Path("export_presets.template.cfg")
+          preset = template.read_text(encoding="utf8")
+          preset = preset.replace('package/unique_name="com.catlifetown.game"', 'package/unique_name="com.catlifetown.game.preview"')
+          preset = preset.replace('package/name="猫咪生活小镇"', 'package/name="猫咪生活小镇·试玩"')
+          template.write_text(preset, encoding="utf8")
+          export({"code": int(sys.argv[1]), "version": "1.0-preview." + sys.argv[1]})
+          PY
+          bt="$ANDROID_HOME/build-tools/36.1.0"
+          mkdir dist
+          "$bt/zipalign" -P 16 -f 4 "$RUNNER_TEMP/unsigned.apk" dist/aligned.apk
+          "$bt/zipalign" -c -P 16 4 dist/aligned.apk
+          "$bt/aapt" dump badging dist/aligned.apk > dist/badging.txt
+          grep -F "package: name='com.catlifetown.game.preview' versionCode='$code' versionName='1.0-preview.$code'" dist/badging.txt
+          ! grep -q application-debuggable dist/badging.txt || exit 1
+          sha256sum "$bt/lib/apksigner.jar"
+          (cd dist && sha256sum aligned.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-preview-unsigned
+          path: dist/
+          retention-days: 3
+          if-no-files-found: error
