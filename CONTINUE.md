@@ -4,6 +4,14 @@
 
 **2026-12-13**　Android 统一按正式版本号发布。v1.0.3 改进后台保存、六店暂停与恢复、交互和音频，修复离线重复结算。七个隔离场景共 1077 项检查（含独立重启），另有 4 项发布脚本检查。详见[验收清单](docs/launch-readiness-master-checklist.md)。后台测试只用无窗口模式，勿打断用户操作。
 
+## v1.0.3 之后的开发进度
+
+从主城右上角「菜单」进入「港湾餐车」。每天最多交两单，每种餐限一次。交餐消耗真实库存，每单盖一枚章，集满六枚时额外获得 100 小鱼干和 6 繁荣度，随后从零开始。缺席保留印章。餐车与灯塔夜市任务分别结算。
+
+- `core/harbor_cart.gd` 负责预览、交付和集章，三个存档栏分别使用 `story.harbor_cart`。交付成功落盘后才扣除内存库存并通知界面。未提交的 `.tmp.pending` 不参加读档恢复。
+- `ui/harbor_cart_panel.gd` 与 `world/town_journey.gd` 提供点单入口和交互。`world/town_overlays.gd` 只解绑弹窗层自身登记的初始化回调。
+- 新增 `tests/harbor_cart_regression.tscn` 和 `tests/harbor_cart_ui_regression.tscn`，由 `tests/run_ci.py` 自动发现。真机复核时重点看第六单奖励、切后台补鱼后重新选单、系统返回和窄屏滚动。
+
 ## 在另一台电脑继续
 
 ```sh

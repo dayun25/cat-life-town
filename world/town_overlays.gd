@@ -4,6 +4,7 @@ extends CanvasLayer
 signal blocked_changed(blocked: bool)
 
 var _stack: Array[Control] = []
+var _prepare_hooks: Dictionary = {}
 
 
 func owns_focus(control: Control) -> bool:
@@ -21,11 +22,21 @@ func _on_entered(child: Node) -> void:
 	if not _stack.is_empty():
 		_stack.back().hide()
 	_stack.append(child)
-	child.ready.connect(_prepare.bind(child), CONNECT_ONE_SHOT)
+	var hook := _prepare.bind(child)
+	if child.is_node_ready():
+		_prepare(child as Control)
+	elif not child.ready.is_connected(hook):
+		_prepare_hooks[child] = hook
+		child.ready.connect(hook, CONNECT_ONE_SHOT)
 	blocked_changed.emit(true)
 
 
 func _on_exiting(child: Node) -> void:
+	if _prepare_hooks.has(child):
+		var hook: Callable = _prepare_hooks[child]
+		_prepare_hooks.erase(child)
+		if hook.is_valid() and child.ready.is_connected(hook):
+			child.ready.disconnect(hook)
 	if not _stack.has(child):
 		return
 	_stack.erase(child)
@@ -36,6 +47,7 @@ func _on_exiting(child: Node) -> void:
 
 
 func _prepare(panel: Control) -> void:
+	_prepare_hooks.erase(panel)
 	if not panel.is_inside_tree():
 		return
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP

@@ -5,6 +5,7 @@ const Schema := preload("res://core/save_schema.gd")
 const SAVE_PATH := "user://save_v1.json"
 const SAVE_VERSION := Schema.VERSION
 const TEMP_PATH := SAVE_PATH + ".tmp"
+const TRANSACTION_PATH := TEMP_PATH + ".pending"
 const BACKUP_PATH := SAVE_PATH + ".bak"
 const BACKUP_TEMP_PATH := BACKUP_PATH + ".tmp"
 
@@ -220,17 +221,31 @@ func _failed(reason: String) -> bool:
 
 
 func save_game() -> bool:
+	return _save({})
+
+
+## 同步提交尚未发布到内存的交易。失败时不能让 load_game 恢复候选快照。
+func save_transaction(candidate: Dictionary) -> bool:
+	if candidate.is_empty():
+		return false
+	return _save(candidate)
+
+
+func _save(candidate: Dictionary) -> bool:
 	if write_blocked or _busy:
 		return false
 	_busy = true
-	var success := _commit()
+	var staging := slot_file(TEMP_PATH if candidate.is_empty() else TRANSACTION_PATH)
+	var success := _commit(candidate, staging)
+	if not success and not candidate.is_empty() and FileAccess.file_exists(staging):
+		DirAccess.remove_absolute(staging)
 	_busy = false
 	if success:
 		last_error = ""
 	return success
 
 
-func _commit() -> bool:
+func _commit(candidate: Dictionary, staging: String) -> bool:
 	# 即使某个自动保存入口早于 load_game，也不能用默认值覆盖损坏或高版本存档。
 	var main := _read_slot(slot_file(SAVE_PATH))
 	var backup := _read_slot(slot_file(BACKUP_PATH))
@@ -247,7 +262,7 @@ func _commit() -> bool:
 			return false
 		if temp.status == "ok":
 			# 不截断首次中断后唯一的可读副本。
-			if DirAccess.rename_absolute(slot_file(TEMP_PATH), slot_file(BACKUP_PATH)) != OK:
+			if candidate.is_empty() and DirAccess.rename_absolute(slot_file(TEMP_PATH), slot_file(BACKUP_PATH)) != OK:
 				return _failed("无法保留临时存档")
 		elif temp.status != "none":
 			_block(temp.status)
@@ -256,23 +271,35 @@ func _commit() -> bool:
 		return _failed("请先重新读取备份")
 
 	# 回拨时保存进度，但不能把已结算过的离线起点退回过去。
-	var snapshot := _snapshot()
+	var snapshot := _snapshot() if candidate.is_empty() else candidate
 	var previous := main if main.status == "ok" else (backup if backup.status == "ok" else temp)
 	if previous.status == "ok":
 		snapshot.last_saved_unix = maxi(snapshot.last_saved_unix, int(previous.data.get("last_saved_unix", 0)))
 	var content := JSON.stringify(snapshot, "", true, true)
-	if not _write_checked(slot_file(TEMP_PATH), content):
-		if temp.status == "none" and FileAccess.file_exists(slot_file(TEMP_PATH)):
-			DirAccess.remove_absolute(slot_file(TEMP_PATH))
+	if not candidate.is_empty() and DirAccess.dir_exists_absolute(slot_file(TEMP_PATH)):
+		return _failed("临时存档路径不可用")
+	if not _write_checked(staging, content):
+		if temp.status == "none" and FileAccess.file_exists(staging):
+			DirAccess.remove_absolute(staging)
 		return _failed("临时存档写入或校验失败")
-	# 仅轮换通过校验的主档。恢复期间保留唯一好的 .bak；主档直到最终替换前始终可用。
-	if main.status == "ok":
-		if not _write_checked(slot_file(BACKUP_TEMP_PATH), main.content):
+	# 交易从唯一的 .tmp 恢复时，先校验并提交其备份，主档成功前不动原件。
+	var preserve_temp: bool = not candidate.is_empty() and main.status == "none" and backup.status == "none" and temp.status == "ok"
+	var defer_backup: bool = not candidate.is_empty() and main.status == "ok" and backup.status == "ok"
+	if main.status == "ok" or preserve_temp:
+		if not _write_checked(slot_file(BACKUP_TEMP_PATH), previous.content):
 			return _failed("备份写入或校验失败")
-		if DirAccess.rename_absolute(slot_file(BACKUP_TEMP_PATH), slot_file(BACKUP_PATH)) != OK:
+		if not defer_backup and DirAccess.rename_absolute(slot_file(BACKUP_TEMP_PATH), slot_file(BACKUP_PATH)) != OK:
 			return _failed("备份替换失败")
-	if DirAccess.rename_absolute(slot_file(TEMP_PATH), slot_file(SAVE_PATH)) != OK:
+	if DirAccess.rename_absolute(staging, slot_file(SAVE_PATH)) != OK:
+		if preserve_temp:
+			DirAccess.remove_absolute(slot_file(BACKUP_PATH))
 		return _failed("主存档替换失败")
+	if preserve_temp and DirAccess.remove_absolute(slot_file(TEMP_PATH)) != OK:
+		push_warning("主存档和备份已提交，未能清理旧临时存档")
+	# 已有可读备份的交易推迟轮换，主档失败时保留原备份。提交后轮换失败不能重放交易。
+	if defer_backup:
+		if DirAccess.rename_absolute(slot_file(BACKUP_TEMP_PATH), slot_file(BACKUP_PATH)) != OK:
+			push_warning("主存档已提交，未能更新备份")
 	last_saved_unix = snapshot.last_saved_unix
 	return true
 
@@ -350,7 +377,7 @@ func apply_loaded_data(data: Dictionary) -> bool:
 func reset_save() -> bool:
 	if _busy:
 		return false
-	for path in [slot_file(BACKUP_TEMP_PATH), slot_file(TEMP_PATH), slot_file(BACKUP_PATH), slot_file(SAVE_PATH)]:
+	for path in [slot_file(TRANSACTION_PATH), slot_file(BACKUP_TEMP_PATH), slot_file(TEMP_PATH), slot_file(BACKUP_PATH), slot_file(SAVE_PATH)]:
 		if FileAccess.file_exists(path) and DirAccess.remove_absolute(path) != OK:
 			_block("unreadable")
 			last_error = "清除存档失败，请检查存储权限后重试。"

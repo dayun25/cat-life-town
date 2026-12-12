@@ -3,6 +3,7 @@ extends Node
 # 教学不接管主城输入。即使按其他顺序经营，也从实际达成的目标继续。
 const Sheet := preload("res://ui/pocket_panel.gd")
 const Keepsake := preload("res://world/agents/keepsake.gd")
+const HarborCartPanel := preload("res://ui/harbor_cart_panel.gd")
 const GUIDE := {
 	"rescue": ["喷泉边的小客人", "它淋湿了，带去洗个热水澡吧。", "去洗护屋"],
 	"meal": ["给新朋友做顿饭", "点猫饭馆做一餐，或去码头钓鱼。", "去做饭"],
@@ -509,6 +510,8 @@ func _menu() -> void:
 	var row: HBoxContainer = panel.row()
 	panel.button("相册与成就", func(): _album(panel), "mint", row)
 	panel.button("小镇出游", func(): _outings(panel), "gold", row)
+	var cart_entry: Button = panel.button("港湾餐车", func(): _harbor_cart(panel), "coral")
+	cart_entry.name = "HarborCartEntry"
 	var cost := 300 + maxi(0, InventoryManager.capacity - 60) * 8
 	var cap := InventoryManager.capacity
 	if cap < 200:
@@ -528,6 +531,13 @@ func _menu() -> void:
 		get_tree().change_scene_to_file("res://ui/harbor_title.tscn")
 	, "cream")
 	panel.button("回到街上", panel.queue_free)
+
+
+func _harbor_cart(_menu_panel: Control) -> void:
+	if town._overlay_layer.find_child("HarborCartPanel", false, false) != null:
+		return
+	var panel: Control = HarborCartPanel.new()
+	town._overlay_layer.add_child(panel)
 
 
 func _album(_parent: Control) -> void:
