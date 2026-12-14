@@ -4,6 +4,8 @@ extends Node
 const Sheet := preload("res://ui/pocket_panel.gd")
 const Keepsake := preload("res://world/agents/keepsake.gd")
 const HarborCartPanel := preload("res://ui/harbor_cart_panel.gd")
+const TownHappeningsCore := preload("res://core/town_happenings.gd")
+const TownHappeningsPanel := preload("res://ui/town_happenings_panel.gd")
 const StoryPanel := preload("res://ui/resident_story_panel.gd")
 const GUIDE := {
 	"rescue": ["喷泉边的小客人", "它淋湿了，带去洗个热水澡吧。", "去洗护屋"],
@@ -865,6 +867,27 @@ func _menu() -> void:
 	panel.button("小镇出游", func(): _outings(panel), "gold", row)
 	var cart_entry: Button = panel.button("港湾餐车", func(): _harbor_cart(panel), "coral")
 	cart_entry.name = "HarborCartEntry"
+	var happenings_entry: Button = panel.button("小镇新鲜事", func(): _town_happenings(panel), "gold")
+	happenings_entry.name = "HappeningsEntry"
+	happenings_entry.add_theme_font_size_override("font_size", 32)
+	_refresh_happenings_entry(happenings_entry)
+	var happenings_ref: WeakRef = weakref(happenings_entry)
+	var refresh_happenings: Callable = func() -> void:
+		var btn: Button = happenings_ref.get_ref() as Button
+		if btn != null and is_instance_valid(btn) and btn.is_inside_tree():
+			_refresh_happenings_entry(btn)
+	panel.visibility_changed.connect(func() -> void:
+		if panel.visible:
+			refresh_happenings.call()
+	)
+	var on_happenings_day: Callable = func(_summary: Dictionary) -> void:
+		refresh_happenings.call()
+	if TimeWeatherManager != null:
+		TimeWeatherManager.day_ended.connect(on_happenings_day)
+		panel.tree_exiting.connect(func() -> void:
+			if TimeWeatherManager != null and TimeWeatherManager.day_ended.is_connected(on_happenings_day):
+				TimeWeatherManager.day_ended.disconnect(on_happenings_day)
+		, CONNECT_ONE_SHOT)
 	var cost := 300 + maxi(0, InventoryManager.capacity - 60) * 8
 	var cap := InventoryManager.capacity
 	if cap < 200:
@@ -891,6 +914,36 @@ func _harbor_cart(_menu_panel: Control) -> void:
 		return
 	var panel: Control = HarborCartPanel.new()
 	town._overlay_layer.add_child(panel)
+
+
+func _town_happenings(_menu_panel: Control) -> void:
+	if town == null or not is_instance_valid(town) or town._overlay_layer == null:
+		return
+	if town._overlay_layer.find_child("TownHappeningsPanel", false, false) != null:
+		return
+	var panel: Control = TownHappeningsPanel.new()
+	town._overlay_layer.add_child(panel)
+
+
+func _refresh_happenings_entry(entry: Button) -> void:
+	if entry == null or not is_instance_valid(entry):
+		return
+	var snap: Dictionary = TownHappeningsCore.new().snapshot()
+	var done: bool = bool(snap.get("done", false))
+	if done:
+		entry.text = "小镇新鲜事  ·  今日已记（可回看）"
+		StorybookUI.style_cta_button(entry, "cream", 30)
+		return
+	var kind: String = str(snap.get("kind", "crate"))
+	var topic := "漂流木箱"
+	if kind == "birthday":
+		var uid: String = str(snap.get("uid", ""))
+		var inst := ResidentManager.get_instance_by_uid(uid) if (ResidentManager != null and not uid.is_empty()) else null
+		topic = "%s的生日" % inst.nickname if inst != null else "居民生日"
+	elif kind == "letter":
+		topic = "远方来信"
+	entry.text = "小镇新鲜事  ·  ● 今日：%s" % topic
+	StorybookUI.style_cta_button(entry, "gold", 30)
 
 
 func _album(_parent: Control) -> void:

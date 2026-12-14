@@ -2,7 +2,15 @@
 
 接续开发请先读 [项目协作提示词](AGENTS.md)。Orca 默认分工、主控验收方式和[两轮同题实测记录](docs/orca-evaluation.md)已随项目保存。
 
-**2026-12-13**　Android 统一按正式版本号发布。v1.0.5 新增居民日程、五条分支故事、四级建筑外观和橘猫船长图标。13 个隔离场景共 2411 项检查（含独立重启），另有 4 项发布脚本检查。详见[验收清单](docs/launch-readiness-master-checklist.md)。后台测试只用无窗口模式，勿打断用户操作。
+**2026-12-15**　Android 统一按正式版本号发布。v1.0.6 新增「小镇新鲜事」，包括漂流木箱、居民生日和远方来信。15 个隔离场景共 4122 项检查（含独立重启），另有 4 项发布脚本检查。详见[验收清单](docs/launch-readiness-master-checklist.md)。后台测试只用无窗口模式，勿打断用户操作。
+
+## v1.0.6 小镇新鲜事
+
+从主城「菜单 → 小镇新鲜事」查看，每个游戏日可选一次。先预览再确认，当天可以回看，错过不补发。前三天依次为漂流木箱、居民生日、远方来信。第 2、6、10… 天轮流庆生，其余日期按槽号和游戏日稳定抽取木箱或来信。已有存档按当前游戏日进入，不重置日期。
+
+- 木箱可取出 2 条鲜鱼和 1 个南瓜，或修踏板换 18 小鱼干。仓库需要同时容纳两种物资。生日可送 1 条鲜鱼获得 4 繁荣度，或免费祝福获得 1 繁荣度。来信可回明信片获得 15 小鱼干，或挂祝福签获得 2 繁荣度。
+- `core/town_happenings.gd` 负责安排、报价与结算。按存档栏记录当天选择，生日首次查看时锁定居民 UID。该功能与海鲜节、VIP 和雨天救助共存。居民数量变化会影响以后生日的轮值顺序。
+- `world/town_journey.gd` 接入菜单，`ui/town_happenings_panel.gd` 和 `ui/town_happenings_stage.gd` 负责选择、确认和场景反馈。新增 `town_happenings_regression.tscn` 与 `town_happenings_ui_regression.tscn`。真机待核对窄屏滚动和点击、系统返回、后台补货、声音和触感。
 
 ## v1.0.5 小镇生活与成长
 
@@ -67,5 +75,5 @@ python tests/run_ci.py --godot godot
 版本使用 `v主.次.修订` 标签。主分支为 `main`。仅经用户授权发布。仓库变量 `ANDROID_SIGNING_MODE=local` 时，标签工作流在回归通过后只输出待签名 APK。工作流产物不能直接分发。
 
 1. 在 GitHub Actions 核对标签提交和产物 SHA-256，下载并解压对应的 `unsigned-cat-life-town-*` 到独立目录。签名机配置 JDK 21、Android Build Tools 36.1.0、Python 3.12+ 和 Git。
-2. 使用签名机原 Windows 账户执行 `pwsh -File scripts/sign_android_release.ps1 -Tag v1.0.5 -ArtifactDir <目录>`，按本次发布替换版本。脚本核对提交、包名、版本、签名和对齐后生成 signed 目录。密钥在本地用户目录，口令由 Windows DPAPI 保护。迁移电脑前需单独安全备份密钥和可恢复的口令，仓库不能恢复密钥。
+2. 使用签名机原 Windows 账户执行 `pwsh -File scripts/sign_android_release.ps1 -Tag v1.0.6 -ArtifactDir <目录>`，按本次发布替换版本。脚本核对提交、包名、版本、签名和对齐后生成 signed 目录。密钥在本地用户目录，口令由 Windows DPAPI 保护。迁移电脑前需单独安全备份密钥和可恢复的口令，仓库不能恢复密钥。
 3. 核对 versionCode 高于历史版本。只上传 signed 目录中的 APK、SHA256SUMS.txt 和 release-manifest.json 到同名正式 Release。发布后在 main 运行 deploy-pages.yml，再从 Pages 回下载核对 SHA-256。不要上传私钥、口令或未签名产物。
